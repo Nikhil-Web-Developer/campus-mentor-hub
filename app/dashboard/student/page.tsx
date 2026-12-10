@@ -1,0 +1,201 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { BookOpen, CalendarDays, Clock, Search, Users } from 'lucide-react';
+import { DashboardShell } from '@/components/dashboard-shell';
+import { SessionCard } from '@/components/session-card';
+import { MentorCard } from '@/components/mentor-card';
+import { StatCard } from '@/components/stat-card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent } from '@/components/ui/card';
+import { mentors, pastSessions, upcomingSessions } from '@/lib/data';
+
+const activity = [
+  { id: 'a1', text: 'Session with David Okafor completed — "System design: URL shortener"', date: 'Nov 22' },
+  { id: 'a2', text: 'Received feedback on portfolio case study from Emily Rodriguez', date: 'Nov 8' },
+  { id: 'a3', text: 'Booked mock interview with Sarah Chen', date: 'Nov 30' },
+  { id: 'a4', text: 'Joined MentorBridge and completed your profile', date: 'Oct 12' },
+];
+
+export default function StudentDashboardPage() {
+  const [query, setQuery] = useState('');
+  const [skill, setSkill] = useState('All');
+
+  const allSkills = useMemo(
+    () => ['All', ...Array.from(new Set(mentors.flatMap((m) => m.skills))).sort()],
+    []
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return mentors.filter((m) => {
+      const matchesQuery =
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.company.toLowerCase().includes(q) ||
+        m.skills.some((s) => s.toLowerCase().includes(q));
+      const matchesSkill = skill === 'All' || m.skills.includes(skill);
+      return matchesQuery && matchesSkill;
+    });
+  }, [query, skill]);
+
+  return (
+    <DashboardShell
+      title="Hi, Alex"
+      subtitle="Here is what is happening with your mentorship journey."
+      backHref="/"
+      backLabel="Back to home"
+      actions={
+        <Button asChild>
+          <Link href="#find">Find a mentor</Link>
+        </Button>
+      }
+    >
+      <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
+        {/* Main column */}
+        <div className="space-y-8">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <StatCard label="Upcoming sessions" value="3" icon={CalendarDays} />
+            <StatCard label="Sessions completed" value="12" delta="+2 this month" icon={BookOpen} />
+            <StatCard label="Mentors worked with" value="5" icon={Users} />
+          </div>
+
+          <section id="upcoming" className="space-y-4">
+            <h2 className="font-display text-xl font-semibold text-foreground">Upcoming sessions</h2>
+            <div className="space-y-3">
+              {upcomingSessions.map((s) => (
+                <SessionCard key={s.id} session={s} />
+              ))}
+            </div>
+          </section>
+
+          <section id="find" className="space-y-4">
+            <h2 className="font-display text-xl font-semibold text-foreground">Find a mentor</h2>
+            <Card>
+              <CardContent className="p-5">
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search by name, company, or skill…"
+                      className="pl-9"
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="bg-white"
+                    onClick={() => {
+                      setQuery('');
+                      setSkill('All');
+                    }}
+                  >
+                    Reset
+                  </Button>
+                </div>
+                <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+                  {allSkills.map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setSkill(s)}
+                      className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        skill === s
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-input bg-white text-muted-foreground hover:border-primary/50'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Tabs defaultValue="all">
+              <TabsList>
+                <TabsTrigger value="all">All mentors</TabsTrigger>
+                <TabsTrigger value="saved">Saved</TabsTrigger>
+              </TabsList>
+              <TabsContent value="all" className="mt-4">
+                {filtered.length > 0 ? (
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    {filtered.map((m) => (
+                      <MentorCard key={m.id} mentor={m} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                    No mentors match your search. Try a different keyword or skill.
+                  </p>
+                )}
+              </TabsContent>
+              <TabsContent value="saved" className="mt-4">
+                <div className="grid gap-5 sm:grid-cols-2">
+                  {mentors.slice(0, 2).map((m) => (
+                    <MentorCard key={m.id} mentor={m} />
+                  ))}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold text-foreground">Recent sessions</h2>
+            <div className="space-y-3">
+              {pastSessions.map((s) => (
+                <SessionCard key={s.id} session={s} />
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Sidebar */}
+        <aside className="space-y-5">
+          <Card>
+            <CardContent className="p-5">
+              <h3 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
+                <Clock className="h-4 w-4 text-primary" /> Next session
+              </h3>
+              <p className="mt-3 text-sm font-medium text-foreground">
+                {upcomingSessions[0].topic}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                with {upcomingSessions[0].mentorName}
+              </p>
+              <div className="mt-3 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
+                <div>{upcomingSessions[0].date}</div>
+                <div className="mt-0.5">
+                  {upcomingSessions[0].time} · {upcomingSessions[0].durationMinutes} min
+                </div>
+              </div>
+              <Button className="mt-4 w-full" asChild>
+                <Link href="/room">Enter mentorship room</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5">
+              <h3 className="font-display text-base font-semibold text-foreground">Activity</h3>
+              <ul className="mt-4 space-y-4">
+                {activity.map((a) => (
+                  <li key={a.id} className="flex gap-3 text-sm">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent/60" />
+                    <div>
+                      <p className="leading-relaxed text-foreground">{a.text}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{a.date}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </aside>
+      </div>
+    </DashboardShell>
+  );
+}

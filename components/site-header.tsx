@@ -1,0 +1,89 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { Landmark, Menu, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+const navLinks = [
+  { href: '/#how-it-works', label: 'How it works' },
+  { href: '/#benefits', label: 'Benefits' },
+  { href: '/#mentors', label: 'Mentors' },
+  { href: '/#testimonials', label: 'Testimonials' },
+];
+
+export function SiteHeader() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-border/70 bg-white/85 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Landmark className="h-4.5 w-4.5" strokeWidth={2.2} />
+          </span>
+          <span className="font-display text-lg font-semibold tracking-tight text-foreground">
+            MentorBridge
+          </span>
+        </Link>
+
+        <nav className="hidden items-center gap-7 md:flex">
+          {navLinks.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-2 md:flex">
+          <Button variant="ghost" asChild>
+            <Link href="/login">Log in</Link>
+          </Button>
+          <Button asChild>
+            <Link href="/signup/role">Get started</Link>
+          </Button>
+        </div>
+
+        <button
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white text-foreground md:hidden"
+          onClick={() => setOpen((v) => !v)}
+          aria-label="Toggle menu"
+        >
+          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </button>
+      </div>
+
+      <div className={cn('border-t border-border bg-white md:hidden', open ? 'block' : 'hidden')}>
+        <nav className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-3">
+          {navLinks.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={() => setOpen(false)}
+              className="rounded-lg px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              {link.label}
+            </Link>
+          ))}
+          <div className="mt-2 flex gap-2 px-3 pb-2">
+            <Button variant="outline" className="flex-1" asChild>
+              <Link href="/login" onClick={() => setOpen(false)}>
+                Log in
+              </Link>
+            </Button>
+            <Button className="flex-1" asChild>
+              <Link href="/signup/role" onClick={() => setOpen(false)}>
+                Get started
+              </Link>
+            </Button>
+          </div>
+        </nav>
+      </div>
+    </header>
+  );
+}
