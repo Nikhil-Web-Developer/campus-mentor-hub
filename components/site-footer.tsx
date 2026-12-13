@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Landmark, Github, Linkedin, Twitter } from 'lucide-react';
+import { Landmark } from 'lucide-react';
 
 const columns = [
   {
@@ -41,22 +41,12 @@ export function SiteFooter() {
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Landmark className="h-4.5 w-4.5" strokeWidth={2.2} />
               </span>
-              <span className="font-display text-lg font-semibold text-foreground">MentorBridge</span>
+              <span className="font-display text-lg font-semibold text-foreground">Office Hours</span>
             </div>
             <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
               Private 1-on-1 mentorship for college students. Learn from people who have
               already made the journey.
             </p>
-            <div className="mt-4 flex gap-3">
-              {[Twitter, Github, Linkedin].map((Icon, i) => (
-                <span
-                  key={i}
-                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-              ))}
-            </div>
           </div>
           {columns.map((col) => (
             <div key={col.title}>
@@ -78,7 +68,7 @@ export function SiteFooter() {
         </div>
         <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-border pt-6 sm:flex-row">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} MentorBridge. All rights reserved.
+            © {new Date().getFullYear()} Office Hours. All rights reserved.
           </p>
           <p className="text-xs text-muted-foreground">Built for students, by mentors.</p>
         </div>

@@ -17,7 +17,7 @@ const activity = [
   { id: 'a1', text: 'Session with David Okafor completed — "System design: URL shortener"', date: 'Nov 22' },
   { id: 'a2', text: 'Received feedback on portfolio case study from Emily Rodriguez', date: 'Nov 8' },
   { id: 'a3', text: 'Booked mock interview with Sarah Chen', date: 'Nov 30' },
-  { id: 'a4', text: 'Joined MentorBridge and completed your profile', date: 'Oct 12' },
+  { id: 'a4', text: 'Joined Office Hours and completed your profile', date: 'Oct 12' },
 ];
 
 export default function StudentDashboardPage() {

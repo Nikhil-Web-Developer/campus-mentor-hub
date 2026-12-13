@@ -127,7 +127,7 @@ export default function MentorProfilePage({ params }: MentorProfileProps) {
                     <p className="text-sm text-foreground">
                       {mentor.experienceYears} years in the industry, currently {mentor.title} at{' '}
                       {mentor.company}. Mentored {mentor.sessionsCompleted}+ sessions on
-                      MentorBridge.
+                      Office Hours.
                     </p>
                   </CardContent>
                 </Card>

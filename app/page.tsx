@@ -104,7 +104,7 @@ export default function LandingPage() {
                 <span className="text-accent">already made it</span>
               </h1>
               <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                MentorBridge pairs college students with vetted industry mentors for private
+                Office Hours pairs college students with vetted industry mentors for private
                 1-on-1 sessions — complete with video calls, chat, and a shared code editor.
               </p>
               <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -181,7 +181,7 @@ export default function LandingPage() {
         <section id="benefits" className="border-b border-border bg-white py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
-              <span className="section-label">Why MentorBridge</span>
+              <span className="section-label">Why Office Hours</span>
               <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
                 Everything a mentorship needs, in one place
               </h2>
@@ -220,7 +220,7 @@ export default function LandingPage() {
                 </h2>
               </div>
               <Button variant="outline" asChild>
-                <Link href="/dashboard/student">
+                <Link href="/dashboard/student#find">
                   Browse all mentors <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </Button>

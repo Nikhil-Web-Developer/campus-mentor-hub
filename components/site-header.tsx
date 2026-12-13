@@ -24,7 +24,7 @@ export function SiteHeader() {
             <Landmark className="h-4.5 w-4.5" strokeWidth={2.2} />
           </span>
           <span className="font-display text-lg font-semibold tracking-tight text-foreground">
-            MentorBridge
+            Office Hours
           </span>
         </Link>
 

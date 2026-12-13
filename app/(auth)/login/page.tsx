@@ -87,7 +87,7 @@ export default function LoginPage() {
 
       <div className="my-6 flex items-center gap-3">
         <Separator className="flex-1" />
-        <span className="text-xs text-muted-foreground">New to MentorBridge?</span>
+        <span className="text-xs text-muted-foreground">New to Office Hours?</span>
         <Separator className="flex-1" />
       </div>
       <p className="text-center text-sm text-muted-foreground">

@@ -15,7 +15,7 @@ export default function AuthLayout({
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-foreground/15">
             <Landmark className="h-5 w-5" strokeWidth={2.2} />
           </span>
-          <span className="font-display text-xl font-semibold">MentorBridge</span>
+          <span className="font-display text-xl font-semibold">Office Hours</span>
         </Link>
         <div className="relative">
           <h2 className="max-w-md font-display text-3xl font-semibold leading-snug text-primary-foreground">
@@ -27,7 +27,7 @@ export default function AuthLayout({
           </p>
         </div>
         <p className="relative text-xs text-primary-foreground/60">
-          © {new Date().getFullYear()} MentorBridge
+          © {new Date().getFullYear()} Office Hours
         </p>
       </div>
 
@@ -38,7 +38,7 @@ export default function AuthLayout({
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <Landmark className="h-4.5 w-4.5" strokeWidth={2.2} />
             </span>
-            <span className="font-display text-lg font-semibold text-foreground">MentorBridge</span>
+            <span className="font-display text-lg font-semibold text-foreground">Office Hours</span>
           </Link>
           <span className="text-sm text-muted-foreground">
             Already have an account?{' '}
