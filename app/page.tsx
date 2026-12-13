@@ -104,7 +104,7 @@ export default function LandingPage() {
                 <span className="text-accent">already made it</span>
               </h1>
               <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Office Hours pairs college students with vetted industry mentors for private
+                MentorBridge pairs college students with vetted industry mentors for private
                 1-on-1 sessions — complete with video calls, chat, and a shared code editor.
               </p>
               <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -181,7 +181,7 @@ export default function LandingPage() {
         <section id="benefits" className="border-b border-border bg-white py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
-              <span className="section-label">Why Office Hours</span>
+              <span className="section-label">Why MentorBridge</span>
               <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
                 Everything a mentorship needs, in one place
               </h2>
@@ -220,7 +220,7 @@ export default function LandingPage() {
                 </h2>
               </div>
               <Button variant="outline" asChild>
-                <Link href="/dashboard/student#find">
+                <Link href="/dashboard/student">
                   Browse all mentors <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </Button>
@@ -272,8 +272,53 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* FAQ */}
+        <section id="faq" className="scroll-mt-20 border-b border-border bg-white py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center">
+              <span className="section-label">FAQ</span>
+              <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                Frequently asked questions
+              </h2>
+            </div>
+            <div className="mx-auto mt-10 max-w-3xl space-y-4">
+              {[
+                {
+                  question: 'What is Office Hours?',
+                  answer:
+                    'Office Hours connects college students with vetted industry mentors for private one-on-one sessions.',
+                },
+                {
+                  question: 'What can I do in a mentoring session?',
+                  answer:
+                    'You can meet over video, chat privately, and use a shared code editor to work through projects and career goals.',
+                },
+                {
+                  question: 'How much does a session cost?',
+                  answer:
+                    'Sessions start at $25 per hour, with each mentor setting an individual rate.',
+                },
+                {
+                  question: 'Can I become a mentor?',
+                  answer:
+                    'Yes. Experienced professionals can apply, set their own availability and rates, and mentor students on their schedule.',
+                },
+              ].map((item) => (
+                <div key={item.question} className="rounded-xl border border-border p-5">
+                  <h3 className="font-display text-base font-semibold text-foreground">
+                    {item.question}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    {item.answer}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* Mentor CTA */}
-        <section id="faq" className="py-20">
+        <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="relative overflow-hidden rounded-2xl bg-primary px-6 py-14 text-center sm:px-12">
               <div className="grid-bg absolute inset-0 opacity-20" />

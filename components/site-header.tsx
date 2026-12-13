@@ -11,6 +11,7 @@ const navLinks = [
   { href: '/#benefits', label: 'Benefits' },
   { href: '/#mentors', label: 'Mentors' },
   { href: '/#testimonials', label: 'Testimonials' },
+  { href: '/#faq', label: 'FAQ' },
 ];
 
 export function SiteHeader() {
