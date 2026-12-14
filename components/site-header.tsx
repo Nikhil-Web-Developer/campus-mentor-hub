@@ -3,6 +3,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Landmark, Menu, X } from 'lucide-react';
+import {
+  SignedIn,
+  SignedOut,
+  SignInButton,
+  SignUpButton,
+  UserButton,
+} from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -42,12 +49,17 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Button variant="ghost" asChild>
-            <Link href="/login">Log in</Link>
-          </Button>
-          <Button asChild>
-            <Link href="/signup/role">Get started</Link>
-          </Button>
+          <SignedOut>
+            <SignInButton mode="redirect">
+              <Button variant="ghost">Log in</Button>
+            </SignInButton>
+            <SignUpButton mode="redirect">
+              <Button>Get started</Button>
+            </SignUpButton>
+          </SignedOut>
+          <SignedIn>
+            <UserButton afterSignOutUrl="/" />
+          </SignedIn>
         </div>
 
         <button
@@ -72,16 +84,21 @@ export function SiteHeader() {
             </Link>
           ))}
           <div className="mt-2 flex gap-2 px-3 pb-2">
-            <Button variant="outline" className="flex-1" asChild>
-              <Link href="/login" onClick={() => setOpen(false)}>
-                Log in
-              </Link>
-            </Button>
-            <Button className="flex-1" asChild>
-              <Link href="/signup/role" onClick={() => setOpen(false)}>
-                Get started
-              </Link>
-            </Button>
+            <SignedOut>
+              <SignInButton mode="redirect">
+                <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
+                  Log in
+                </Button>
+              </SignInButton>
+              <SignUpButton mode="redirect">
+                <Button className="flex-1" onClick={() => setOpen(false)}>
+                  Get started
+                </Button>
+              </SignUpButton>
+            </SignedOut>
+            <SignedIn>
+              <UserButton afterSignOutUrl="/" />
+            </SignedIn>
           </div>
         </nav>
       </div>

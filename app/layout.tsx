@@ -1,6 +1,7 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import { Inter, Sora } from 'next/font/google';
+import { ClerkProvider } from '@clerk/nextjs';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const sora = Sora({ subsets: ['latin'], variable: '--font-display' });
@@ -18,7 +19,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${sora.variable}`}>
-      <body className="font-sans">{children}</body>
+      <body className="font-sans">
+        <ClerkProvider signInUrl="/login" signUpUrl="/signup/role">
+          {children}
+        </ClerkProvider>
+      </body>
     </html>
   );
 }
