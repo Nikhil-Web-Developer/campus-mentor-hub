@@ -1,4 +1,4 @@
-import { clerkClient, clerkMiddleware } from '@clerk/nextjs/server';
+import { clerkMiddleware } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
 export default clerkMiddleware(async (auth, request) => {
@@ -13,7 +13,7 @@ export default clerkMiddleware(async (auth, request) => {
 
   if (!isProtectedRoute) return;
 
-  const { userId } = auth();
+  const { userId, sessionClaims } = await auth();
   if (!userId) {
     const signInUrl = new URL('/login', request.url);
     signInUrl.searchParams.set('redirect_url', request.url);
@@ -21,9 +21,7 @@ export default clerkMiddleware(async (auth, request) => {
   }
 
   if (isStudentDashboard || isMentorDashboard) {
-    const client = await clerkClient();
-    const user = await client.users.getUser(userId);
-    const role = user.publicMetadata.role;
+    const role = sessionClaims.metadata?.role;
 
     if (role !== 'student' && role !== 'mentor') {
       return NextResponse.redirect(new URL('/signup/role', request.url));
@@ -41,9 +39,7 @@ export default clerkMiddleware(async (auth, request) => {
 
 export const config = {
   matcher: [
-    '/dashboard/student/:path*',
-    '/dashboard/mentor/:path*',
-    '/book/:path*',
-    '/room/:path*',
+    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    '/(api|trpc)(.*)',
   ],
 };

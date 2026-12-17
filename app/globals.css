@@ -35,6 +35,23 @@
   --border: 220 13% 91%;
   --input: 220 13% 89%;
   --ring: 243 75% 59%;
+
+  --dashboard-base: 220 20% 97%;
+  --dashboard-border: 220 18% 91%;
+  --dashboard-glow-indigo: 239 84% 67%;
+  --dashboard-glow-sky: 199 89% 60%;
+  --dashboard-card-shadow: 0 10px 24px -20px hsl(222 47% 11% / 0.3);
+
+  --student-accent: 239 68% 55%;
+  --student-accent-soft: 239 100% 97%;
+  --student-accent-border: 239 75% 88%;
+  --student-accent-ink: 243 60% 36%;
+
+  --mentor-accent: 160 72% 31%;
+  --mentor-accent-soft: 152 70% 95%;
+  --mentor-accent-border: 152 45% 82%;
+  --mentor-accent-ink: 164 75% 25%;
+
   --radius: 0.75rem;
 }
 
@@ -63,4 +80,107 @@
     linear-gradient(to right, hsl(220 13% 91% / 0.7) 1px, transparent 1px),
     linear-gradient(to bottom, hsl(220 13% 91% / 0.7) 1px, transparent 1px);
   background-size: 40px 40px;
+}
+
+.dashboard-shell {
+  min-height: 100vh;
+  background:
+    radial-gradient(
+      ellipse 90% 320px at 50% 0%,
+      hsl(var(--dashboard-glow-indigo) / 0.075) 0%,
+      hsl(var(--dashboard-glow-sky) / 0.05) 48%,
+      transparent 100%
+    ),
+    hsl(var(--dashboard-base));
+}
+
+.dashboard-shell[data-role='student'] {
+  --primary: var(--student-accent);
+  --accent: var(--student-accent);
+  --ring: var(--student-accent);
+  --role-accent: var(--student-accent);
+  --role-accent-soft: var(--student-accent-soft);
+  --role-accent-border: var(--student-accent-border);
+  --role-accent-ink: var(--student-accent-ink);
+}
+
+.dashboard-shell[data-role='mentor'] {
+  --primary: var(--mentor-accent);
+  --accent: var(--mentor-accent);
+  --ring: var(--mentor-accent);
+  --role-accent: var(--mentor-accent);
+  --role-accent-soft: var(--mentor-accent-soft);
+  --role-accent-border: var(--mentor-accent-border);
+  --role-accent-ink: var(--mentor-accent-ink);
+}
+
+.dashboard-welcome-banner {
+  border: 1px solid hsl(var(--role-accent) / 0.14);
+  background: linear-gradient(
+    112deg,
+    hsl(var(--role-accent) / 0.075),
+    hsl(var(--dashboard-glow-sky) / 0.065) 58%,
+    hsl(var(--card))
+  );
+}
+
+.dashboard-role-badge,
+.signed-in-role-badge {
+  border: 1px solid hsl(var(--role-accent-border));
+  background: hsl(var(--role-accent-soft));
+  color: hsl(var(--role-accent-ink));
+}
+
+.dashboard-shell .bg-card,
+.dashboard-shell .rounded-xl.border.bg-white {
+  border-color: hsl(var(--dashboard-border));
+  box-shadow: var(--dashboard-card-shadow);
+}
+
+.dashboard-shell [role='tab'][data-state='active'] {
+  border-radius: 0.5rem;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.dashboard-shell .dashboard-session-card {
+  border: 0;
+  border-bottom: 1px solid hsl(var(--dashboard-border));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.signed-in-welcome-strip {
+  border: 1px solid hsl(var(--student-accent) / 0.14);
+  background: linear-gradient(
+    112deg,
+    hsl(var(--student-accent) / 0.075),
+    hsl(var(--dashboard-glow-sky) / 0.065) 58%,
+    hsl(var(--card))
+  );
+}
+
+.signed-in-welcome-strip[data-role='mentor'] {
+  border-color: hsl(var(--mentor-accent) / 0.14);
+  background: linear-gradient(
+    112deg,
+    hsl(var(--mentor-accent) / 0.075),
+    hsl(var(--dashboard-glow-sky) / 0.065) 58%,
+    hsl(var(--card))
+  );
+}
+
+.signed-in-role-badge[data-role='student'] {
+  --role-accent: var(--student-accent);
+  --role-accent-soft: var(--student-accent-soft);
+  --role-accent-border: var(--student-accent-border);
+  --role-accent-ink: var(--student-accent-ink);
+}
+
+.signed-in-role-badge[data-role='mentor'] {
+  --role-accent: var(--mentor-accent);
+  --role-accent-soft: var(--mentor-accent-soft);
+  --role-accent-border: var(--mentor-accent-border);
+  --role-accent-ink: var(--mentor-accent-ink);
 }

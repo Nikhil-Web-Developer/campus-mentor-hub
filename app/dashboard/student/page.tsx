@@ -44,8 +44,9 @@ export default function StudentDashboardPage() {
 
   return (
     <DashboardShell
-      title="Hi, Alex"
-      subtitle="Here is what is happening with your mentorship journey."
+      role="student"
+      title="Student dashboard"
+      subtitle="Your next steps, upcoming sessions, and mentor matches in one place."
       backHref="/"
       backLabel="Back to home"
       actions={

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { auth } from '@clerk/nextjs/server';
 import {
   ArrowRight,
   BadgeCheck,
@@ -82,7 +83,15 @@ const benefits = [
   },
 ];
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const { userId, sessionClaims } = await auth();
+  const role = sessionClaims?.metadata?.role;
+  const dashboardHref =
+    role === 'student'
+      ? '/dashboard/student'
+      : role === 'mentor'
+        ? '/dashboard/mentor'
+        : null;
   const featured = mentors.filter((m) => m.isFeatured);
 
   return (
@@ -91,55 +100,84 @@ export default function LandingPage() {
 
       <main className="flex-1">
         {/* Hero */}
-        <section className="grid-bg relative overflow-hidden border-b border-border">
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/60 to-background" />
-          <div className="relative mx-auto max-w-6xl px-4 pb-20 pt-20 sm:px-6 sm:pb-24 sm:pt-28">
-            <div className="mx-auto max-w-3xl text-center">
-              <Badge variant="secondary" className="mb-5 gap-1.5 border border-primary/20 bg-white px-3 py-1 text-primary">
-                <Star className="h-3.5 w-3.5 fill-warning text-warning" />
-                Trusted by 2,400+ students at 180+ universities
-              </Badge>
-              <h1 className="font-display text-4xl font-semibold leading-tight tracking-tight text-foreground sm:text-5xl lg:text-6xl">
-                Learn from someone who has{' '}
-                <span className="text-accent">already made it</span>
-              </h1>
-              <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                MentorBridge pairs college students with vetted industry mentors for private
-                1-on-1 sessions — complete with video calls, chat, and a shared code editor.
-              </p>
-              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Button size="lg" className="w-full sm:w-auto" asChild>
-                  <Link href="/signup/role">
-                    Find my mentor <ArrowRight className="ml-2 h-4 w-4" />
-                  </Link>
-                </Button>
-                <Button size="lg" variant="outline" className="w-full bg-white sm:w-auto" asChild>
-                  <Link href="/signup/mentor">Become a mentor</Link>
-                </Button>
-              </div>
-              <p className="mt-4 text-xs text-muted-foreground">
-                Free to browse · Sessions from $25/hour · First-session guarantee
-              </p>
-            </div>
-
-            <div className="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-4 sm:grid-cols-4">
-              {[
-                { value: '2,400+', label: 'Students mentored' },
-                { value: '850+', label: 'Vetted mentors' },
-                { value: '19k', label: 'Sessions held' },
-                { value: '4.9', label: 'Average rating' },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border border-border bg-white/90 p-4 text-center shadow-sm"
-                >
-                  <div className="font-display text-2xl font-semibold text-foreground">{stat.value}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">{stat.label}</div>
+        {!userId ? (
+          <section className="grid-bg relative overflow-hidden border-b border-border">
+            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/60 to-background" />
+            <div className="relative mx-auto max-w-6xl px-4 pb-20 pt-20 sm:px-6 sm:pb-24 sm:pt-28">
+              <div className="mx-auto max-w-3xl text-center">
+                <Badge variant="secondary" className="mb-5 gap-1.5 border border-primary/20 bg-white px-3 py-1 text-primary">
+                  <Star className="h-3.5 w-3.5 fill-warning text-warning" />
+                  Trusted by 2,400+ students at 180+ universities
+                </Badge>
+                <h1 className="font-display text-4xl font-semibold leading-tight tracking-tight text-foreground sm:text-5xl lg:text-6xl">
+                  Learn from someone who has{' '}
+                  <span className="text-accent">already made it</span>
+                </h1>
+                <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                  Office Hours pairs college students with vetted industry mentors for private
+                  1-on-1 sessions — complete with video calls, chat, and a shared code editor.
+                </p>
+                <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                  <Button size="lg" className="w-full sm:w-auto" asChild>
+                    <Link href="/signup/role">
+                      Find my mentor <ArrowRight className="ml-2 h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button size="lg" variant="outline" className="w-full bg-white sm:w-auto" asChild>
+                    <Link href="/signup/mentor">Become a mentor</Link>
+                  </Button>
                 </div>
-              ))}
+                <p className="mt-4 text-xs text-muted-foreground">
+                  Free to browse · Sessions from $25/hour · First-session guarantee
+                </p>
+              </div>
+
+              <div className="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-4 sm:grid-cols-4">
+                {[
+                  { value: '2,400+', label: 'Students mentored' },
+                  { value: '850+', label: 'Vetted mentors' },
+                  { value: '19k', label: 'Sessions held' },
+                  { value: '4.9', label: 'Average rating' },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-xl border border-border bg-white/90 p-4 text-center shadow-sm"
+                  >
+                    <div className="font-display text-2xl font-semibold text-foreground">{stat.value}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{stat.label}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : dashboardHref ? (
+          <section className="px-4 py-7 sm:px-6">
+            <div
+              className="signed-in-welcome-strip mx-auto flex max-w-6xl flex-col gap-4 rounded-2xl p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-7"
+              data-role={role}
+            >
+              <div>
+                <p className="font-display text-xl font-semibold tracking-tight text-foreground">
+                  Welcome back
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <span
+                    className="signed-in-role-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold"
+                    data-role={role}
+                  >
+                    {role === 'student' ? 'Student' : 'Mentor'}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    Continue your mentorship journey.
+                  </span>
+                </div>
+              </div>
+              <Button size="lg" className="shrink-0" asChild>
+                <Link href={dashboardHref}>Go to my dashboard</Link>
+              </Button>
+            </div>
+          </section>
+        ) : null}
 
         {/* How it works */}
         <section id="how-it-works" className="border-b border-border py-20">
@@ -181,7 +219,7 @@ export default function LandingPage() {
         <section id="benefits" className="border-b border-border bg-white py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
-              <span className="section-label">Why MentorBridge</span>
+              <span className="section-label">Why Office Hours</span>
               <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
                 Everything a mentorship needs, in one place
               </h2>

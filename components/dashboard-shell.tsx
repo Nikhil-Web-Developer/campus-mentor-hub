@@ -1,7 +1,12 @@
+'use client';
+
 import Link from 'next/link';
+import { useUser } from '@clerk/nextjs';
 import { ArrowLeft } from 'lucide-react';
+import { DashboardUser } from '@/components/dashboard-user';
 
 interface DashboardShellProps {
+  role: 'student' | 'mentor';
   title: string;
   subtitle?: string;
   backHref: string;
@@ -11,6 +16,7 @@ interface DashboardShellProps {
 }
 
 export function DashboardShell({
+  role,
   title,
   subtitle,
   backHref,
@@ -18,24 +24,33 @@ export function DashboardShell({
   actions,
   children,
 }: DashboardShellProps) {
+  const { user } = useUser();
+  const firstName = user?.firstName || user?.fullName?.split(/\s+/)[0] || 'there';
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className="dashboard-shell" data-role={role}>
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <Link
-          href={backHref}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" /> {backLabel}
-        </Link>
-        <div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              {title}
-            </h1>
-            {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <Link
+            href={backHref}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" /> {backLabel}
+          </Link>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
+            {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+            <DashboardUser />
           </div>
-          {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
         </div>
+
+        <section className="dashboard-welcome-banner mt-6 rounded-2xl p-6 sm:p-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">{title}</p>
+          <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            Welcome back, {firstName}
+          </h1>
+          {subtitle && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
+        </section>
+
         <div className="mt-8">{children}</div>
       </div>
     </div>

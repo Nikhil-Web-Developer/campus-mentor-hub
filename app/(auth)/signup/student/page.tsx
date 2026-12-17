@@ -5,7 +5,7 @@ export default function StudentSignupPage() {
     <SignUp
       routing="hash"
       signInUrl="/login"
-      afterSignUpUrl="/signup/complete?role=student"
+      fallbackRedirectUrl="/signup/complete?role=student"
     />
   );
 }

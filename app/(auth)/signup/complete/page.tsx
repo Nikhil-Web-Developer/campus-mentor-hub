@@ -2,13 +2,12 @@ import { auth, clerkClient } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 
 interface SignupCompletePageProps {
-  searchParams: { role?: string };
+  searchParams: Promise<{ role?: string }>;
 }
 
-export default async function SignupCompletePage({
-  searchParams,
-}: SignupCompletePageProps) {
-  const { userId } = auth();
+export default async function SignupCompletePage(props: SignupCompletePageProps) {
+  const searchParams = await props.searchParams;
+  const { userId } = await auth();
   if (!userId) redirect('/login');
 
   const role = searchParams.role;
@@ -19,12 +18,12 @@ export default async function SignupCompletePage({
   const existingRole = user.publicMetadata.role;
 
   if (existingRole === 'student' || existingRole === 'mentor') {
-    redirect(existingRole === 'mentor' ? '/dashboard/mentor' : '/dashboard/student');
+    redirect('/auth/redirect');
   }
 
   await client.users.updateUserMetadata(userId, {
     publicMetadata: { role },
   });
 
-  redirect(role === 'mentor' ? '/dashboard/mentor' : '/dashboard/student');
+  redirect('/auth/redirect');
 }

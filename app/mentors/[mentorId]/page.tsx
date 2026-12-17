@@ -23,14 +23,15 @@ import { Separator } from '@/components/ui/separator';
 import { mentors } from '@/lib/data';
 
 interface MentorProfileProps {
-  params: { mentorId: string };
+  params: Promise<{ mentorId: string }>;
 }
 
 export function generateStaticParams() {
   return mentors.map((m) => ({ mentorId: m.id }));
 }
 
-export default function MentorProfilePage({ params }: MentorProfileProps) {
+export default async function MentorProfilePage(props: MentorProfileProps) {
+  const params = await props.params;
   const mentor = mentors.find((m) => m.id === params.mentorId);
   if (!mentor) notFound();
 

@@ -3,13 +3,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Landmark, Menu, X } from 'lucide-react';
-import {
-  SignedIn,
-  SignedOut,
-  SignInButton,
-  SignUpButton,
-  UserButton,
-} from '@clerk/nextjs';
+import { Show, SignInButton, SignUpButton } from '@clerk/nextjs';
+import { DashboardUser } from '@/components/dashboard-user';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -36,7 +31,7 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-7 md:flex">
+        <nav className="hidden items-center gap-7 lg:flex">
           {navLinks.map((link) => (
             <Link
               key={link.href}
@@ -48,22 +43,22 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-2 md:flex">
-          <SignedOut>
+        <div className="hidden items-center gap-2 lg:flex">
+          <Show when="signed-out">
             <SignInButton mode="redirect">
               <Button variant="ghost">Log in</Button>
             </SignInButton>
             <SignUpButton mode="redirect">
               <Button>Get started</Button>
             </SignUpButton>
-          </SignedOut>
-          <SignedIn>
-            <UserButton afterSignOutUrl="/" />
-          </SignedIn>
+          </Show>
+          <Show when="signed-in">
+            <DashboardUser />
+          </Show>
         </div>
 
         <button
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white text-foreground md:hidden"
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-white text-foreground lg:hidden"
           onClick={() => setOpen((v) => !v)}
           aria-label="Toggle menu"
         >
@@ -71,7 +66,7 @@ export function SiteHeader() {
         </button>
       </div>
 
-      <div className={cn('border-t border-border bg-white md:hidden', open ? 'block' : 'hidden')}>
+      <div className={cn('border-t border-border bg-white lg:hidden', open ? 'block' : 'hidden')}>
         <nav className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-3">
           {navLinks.map((link) => (
             <Link
@@ -84,7 +79,7 @@ export function SiteHeader() {
             </Link>
           ))}
           <div className="mt-2 flex gap-2 px-3 pb-2">
-            <SignedOut>
+            <Show when="signed-out">
               <SignInButton mode="redirect">
                 <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
                   Log in
@@ -95,10 +90,10 @@ export function SiteHeader() {
                   Get started
                 </Button>
               </SignUpButton>
-            </SignedOut>
-            <SignedIn>
-              <UserButton afterSignOutUrl="/" />
-            </SignedIn>
+            </Show>
+            <Show when="signed-in">
+              <DashboardUser compact />
+            </Show>
           </div>
         </nav>
       </div>

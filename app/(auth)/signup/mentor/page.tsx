@@ -5,7 +5,7 @@ export default function MentorSignupPage() {
     <SignUp
       routing="hash"
       signInUrl="/login"
-      afterSignUpUrl="/signup/complete?role=mentor"
+      fallbackRedirectUrl="/signup/complete?role=mentor"
     />
   );
 }

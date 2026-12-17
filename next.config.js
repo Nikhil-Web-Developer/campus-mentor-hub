@@ -1,9 +1,11 @@
 /** @type {import('next').NextConfig} */
+const path = require('path');
+
 const nextConfig = {
-  eslint: {
-    ignoreDuringBuilds: true,
+  // ...tumhari existing settings yahan rehne do...
+  turbopack: {
+    root: path.join(__dirname),
   },
-  images: { unoptimized: true },
 };
 
 module.exports = nextConfig;

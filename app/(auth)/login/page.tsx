@@ -5,7 +5,7 @@ export default function LoginPage() {
     <SignIn
       routing="hash"
       signUpUrl="/signup/role"
-      afterSignInUrl="/"
+      fallbackRedirectUrl="/auth/redirect"
     />
   );
 }

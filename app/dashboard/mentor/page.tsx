@@ -60,8 +60,9 @@ export default function MentorDashboardPage() {
 
   return (
     <DashboardShell
-      title={`Mentor dashboard — ${mentor.name}`}
-      subtitle="Manage your requests, sessions, availability and profile."
+      role="mentor"
+      title="Mentor dashboard"
+      subtitle="Manage your mentorship requests, sessions, availability, and profile."
       backHref="/"
       backLabel="Back to home"
       actions={

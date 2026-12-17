@@ -33,7 +33,8 @@ const TOPICS = [
 
 interface Slot { day: number; label: string }
 
-export default function BookingPage({ params }: { params: { mentorId: string } }) {
+export default function BookingPage(props: { params: Promise<{ mentorId: string }> }) {
+  const params = use(props.params);
   const mentor = mentors.find((m) => m.id === params.mentorId) ?? mentors[0];
 
   // Build the next 14 days as bookable days.

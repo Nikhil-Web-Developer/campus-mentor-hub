@@ -18,7 +18,7 @@ const statusStyles: Record<string, string> = {
 
 export function SessionCard({ session }: SessionCardProps) {
   return (
-    <Card className="transition-shadow hover:shadow-md">
+    <Card className="dashboard-session-card transition-shadow hover:shadow-md">
       <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
