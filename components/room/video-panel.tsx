@@ -77,7 +77,7 @@ export function VideoPanel({ mentorName, mentorAvatar, studentName, sessionTopic
           <p className="text-xs text-slate-500">Private mentorship room</p>
         </div>
         <Badge variant="secondary" className="shrink-0 gap-1 border border-amber-500/30 bg-amber-500/10 text-amber-300">
-          <Shield className="h-3 w-3" /> UI preview
+          <Shield className="h-3 w-3" /> Sample data
         </Badge>
       </div>
 

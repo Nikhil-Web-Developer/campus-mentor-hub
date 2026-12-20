@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { mentors } from '@/lib/data';
 import { cn } from '@/lib/utils';
+import { SampleDataNotice } from '@/components/sample-data-notice';
 
 const TIMES = ['9:00 AM', '10:30 AM', '1:00 PM', '3:00 PM', '4:30 PM', '6:00 PM'];
 
@@ -72,7 +73,7 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
       <div className="flex min-h-screen flex-col">
         <SiteHeader />
         <main className="flex flex-1 items-center justify-center px-4 py-16">
-          <Card className="w-full max-w-md text-center">
+          <Card className="w-full min-w-0 max-w-md text-center">
             <CardContent className="p-8">
               <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
                 <Check className="h-8 w-8" />
@@ -84,6 +85,7 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
                 Your {duration}-minute session with {mentor.name} on {selectedDay} at{' '}
                 {selectedTime} was sent. You will get an email once it is confirmed.
               </p>
+              <SampleDataNotice className="mt-4 text-left" />
               <div className="mt-6 flex flex-col gap-2">
                 <Button asChild>
                   <Link href="/dashboard/student">View my sessions</Link>
@@ -105,7 +107,7 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
       <SiteHeader />
 
       <main className="flex-1">
-        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mx-auto w-full max-w-6xl min-w-0 px-4 py-8 sm:px-6">
           <Link
             href={`/mentors/${mentor.id}`}
             className="text-sm font-medium text-muted-foreground hover:text-foreground"
@@ -115,10 +117,11 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
           <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
             Book a session
           </h1>
+          <SampleDataNotice className="mt-3" />
 
-          <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
+          <div className="mt-8 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
             {/* Left: calendar + details */}
-            <div className="space-y-6">
+            <div className="min-w-0 space-y-6">
               <Card>
                 <CardHeader className="flex-row items-center justify-between space-y-0">
                   <CardTitle className="flex items-center gap-2 font-display text-lg">
@@ -243,7 +246,7 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
             </div>
 
             {/* Right: summary */}
-            <aside className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+            <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start">
               <Card>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-3">
@@ -253,9 +256,9 @@ export default function BookingPage(props: { params: Promise<{ mentorId: string 
                         {mentor.name.split(' ').map((n) => n[0]).join('')}
                       </AvatarFallback>
                     </Avatar>
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-display font-semibold text-foreground">{mentor.name}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {mentor.title} · {mentor.company}
                       </p>
                     </div>

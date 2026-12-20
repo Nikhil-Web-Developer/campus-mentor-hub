@@ -31,11 +31,11 @@ export function CodeEditor({
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
       {/* Toolbar */}
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <FileCode2 className="h-4 w-4 shrink-0 text-primary" />
           <Select value={activeFileName} onValueChange={onSelectFile}>
-            <SelectTrigger className="h-8 w-44 text-xs">
+            <SelectTrigger className="h-8 w-40 text-xs sm:w-44">
               <SelectValue placeholder="Select file" />
             </SelectTrigger>
             <SelectContent>
@@ -47,9 +47,9 @@ export function CodeEditor({
             </SelectContent>
           </Select>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Select value={language} onValueChange={onLanguageChange}>
-            <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectTrigger className="h-8 w-28 text-xs sm:w-36">
               <SelectValue placeholder="Language" />
             </SelectTrigger>
             <SelectContent>

@@ -29,7 +29,8 @@ export function DashboardUser({
   if (!isSignedIn || !user) return null;
 
   const email = user.primaryEmailAddress?.emailAddress ?? '';
-  const name = user.fullName?.trim() || email.split('@')[0] || 'User';
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+  const name = user.fullName?.trim() || fullName || email.split('@')[0] || 'User';
   const role = user.publicMetadata.role;
   const roleLabel = role === 'student' ? 'Student' : role === 'mentor' ? 'Mentor' : null;
   const dashboardHref = role === 'student' ? '/dashboard/student' : role === 'mentor' ? '/dashboard/mentor' : null;
@@ -64,7 +65,7 @@ export function DashboardUser({
             </Badge>
           )}
         </div>
-        <p className={`${compact ? 'hidden' : 'hidden sm:block'} max-w-48 truncate text-xs text-muted-foreground`}>
+        <p className={`${compact ? 'max-w-40' : 'max-w-48'} truncate text-xs text-muted-foreground`}>
           {email}
         </p>
       </div>

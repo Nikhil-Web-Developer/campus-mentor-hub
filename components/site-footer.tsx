@@ -1,37 +1,58 @@
+'use client';
+
 import Link from 'next/link';
+import { useUser } from '@clerk/nextjs';
 import { Landmark } from 'lucide-react';
 
-const columns = [
-  {
-    title: 'Platform',
-    links: [
-      { label: 'Find a mentor', href: '/#mentors' },
-      { label: 'How it works', href: '/#how-it-works' },
-      { label: 'For mentors', href: '/signup/mentor' },
-      { label: 'Pricing', href: '/#benefits' },
-    ],
-  },
-  {
-    title: 'Account',
-    links: [
-      { label: 'Log in', href: '/login' },
-      { label: 'Student signup', href: '/signup/student' },
-      { label: 'Mentor signup', href: '/signup/mentor' },
-      { label: 'Student dashboard', href: '/dashboard/student' },
-    ],
-  },
-  {
-    title: 'Resources',
-    links: [
-      { label: 'Mentor dashboard', href: '/dashboard/mentor' },
-      { label: 'Sample mentor profile', href: '/mentors/sarah-chen' },
-      { label: 'Testimonials', href: '/#testimonials' },
-      { label: 'FAQ', href: '/#faq' },
-    ],
-  },
+const platformLinks = [
+  { label: 'Find a mentor', href: '/#mentors' },
+  { label: 'How it works', href: '/#how-it-works' },
+  { label: 'Pricing', href: '/#benefits' },
+];
+
+const signedOutAccountLinks = [
+  { label: 'Log in', href: '/login' },
+  { label: 'Student signup', href: '/signup/student' },
+  { label: 'Mentor signup', href: '/signup/mentor' },
+];
+
+const resourceLinks = [
+  { label: 'Sample mentor profile', href: '/mentors/sarah-chen' },
+  { label: 'Testimonials', href: '/#testimonials' },
+  { label: 'FAQ', href: '/#faq' },
 ];
 
 export function SiteFooter() {
+  const { isLoaded, isSignedIn, user } = useUser();
+  const role = user?.publicMetadata.role;
+  const dashboardLink =
+    role === 'student'
+      ? { label: 'Student dashboard', href: '/dashboard/student' }
+      : role === 'mentor'
+        ? { label: 'Mentor dashboard', href: '/dashboard/mentor' }
+        : null;
+
+  const columns = [
+    {
+      title: 'Platform',
+      links: [
+        ...platformLinks,
+        ...(isLoaded && !isSignedIn ? [{ label: 'For mentors', href: '/signup/mentor' }] : []),
+      ],
+    },
+    {
+      title: 'Account',
+      links: isLoaded
+        ? isSignedIn
+          ? dashboardLink
+            ? [dashboardLink]
+            : []
+          : signedOutAccountLinks
+        : [],
+    },
+    { title: 'Resources', links: resourceLinks },
+  ];
+
   return (
     <footer className="border-t border-border bg-white">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -51,18 +72,26 @@ export function SiteFooter() {
           {columns.map((col) => (
             <div key={col.title}>
               <h3 className="text-sm font-semibold text-foreground">{col.title}</h3>
-              <ul className="mt-3 space-y-2">
-                {col.links.map((link) => (
-                  <li key={link.label}>
-                    <Link
-                      href={link.href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              {!isLoaded && col.title === 'Account' ? (
+                <div aria-hidden="true" className="mt-3 space-y-2.5">
+                  <div className="h-4 w-20 rounded bg-muted" />
+                  <div className="h-4 w-28 rounded bg-muted" />
+                  <div className="h-4 w-24 rounded bg-muted" />
+                </div>
+              ) : (
+                <ul className="mt-3 space-y-2">
+                  {col.links.map((link) => (
+                    <li key={link.label}>
+                      <Link
+                        href={link.href}
+                        className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ))}
         </div>

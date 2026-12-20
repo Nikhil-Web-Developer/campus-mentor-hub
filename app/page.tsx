@@ -17,6 +17,7 @@ import {
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { MentorCard } from '@/components/mentor-card';
+import { SampleDataNotice } from '@/components/sample-data-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -105,6 +106,7 @@ export default async function LandingPage() {
             <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/60 to-background" />
             <div className="relative mx-auto max-w-6xl px-4 pb-20 pt-20 sm:px-6 sm:pb-24 sm:pt-28">
               <div className="mx-auto max-w-3xl text-center">
+                <SampleDataNotice className="mx-auto mb-4" />
                 <Badge variant="secondary" className="mb-5 gap-1.5 border border-primary/20 bg-white px-3 py-1 text-primary">
                   <Star className="h-3.5 w-3.5 fill-warning text-warning" />
                   Trusted by 2,400+ students at 180+ universities
@@ -132,21 +134,23 @@ export default async function LandingPage() {
                 </p>
               </div>
 
-              <div className="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-4 sm:grid-cols-4">
-                {[
-                  { value: '2,400+', label: 'Students mentored' },
-                  { value: '850+', label: 'Vetted mentors' },
-                  { value: '19k', label: 'Sessions held' },
-                  { value: '4.9', label: 'Average rating' },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="rounded-xl border border-border bg-white/90 p-4 text-center shadow-sm"
-                  >
-                    <div className="font-display text-2xl font-semibold text-foreground">{stat.value}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{stat.label}</div>
-                  </div>
-                ))}
+              <div className="mx-auto mt-14 max-w-4xl">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  {[
+                    { value: '2,400+', label: 'Students mentored' },
+                    { value: '850+', label: 'Vetted mentors' },
+                    { value: '19k', label: 'Sessions held' },
+                    { value: '4.9', label: 'Average rating' },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className="rounded-xl border border-border bg-white/90 p-4 text-center shadow-sm"
+                    >
+                      <div className="font-display text-2xl font-semibold text-foreground">{stat.value}</div>
+                      <div className="mt-1 text-xs text-muted-foreground">{stat.label}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </section>
@@ -263,7 +267,8 @@ export default async function LandingPage() {
                 </Link>
               </Button>
             </div>
-            <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <SampleDataNotice className="mt-4" />
+            <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {featured.map((mentor) => (
                 <MentorCard key={mentor.id} mentor={mentor} />
               ))}
@@ -356,35 +361,28 @@ export default async function LandingPage() {
         </section>
 
         {/* Mentor CTA */}
-        <section className="py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="relative overflow-hidden rounded-2xl bg-primary px-6 py-14 text-center sm:px-12">
-              <div className="grid-bg absolute inset-0 opacity-20" />
-              <div className="relative">
-                <h2 className="mx-auto max-w-2xl font-display text-3xl font-semibold tracking-tight text-primary-foreground sm:text-4xl">
-                  Been through it? Pass it on.
-                </h2>
-                <p className="mx-auto mt-3 max-w-xl text-primary-foreground/80">
-                  Earn $30–$70 per hour mentoring students, set your own availability, and use
-                  our room tooling for free.
-                </p>
-                <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                  <Button size="lg" variant="secondary" className="w-full sm:w-auto" asChild>
-                    <Link href="/signup/mentor">Apply as a mentor</Link>
-                  </Button>
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    className="w-full border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 sm:w-auto"
-                    asChild
-                  >
-                    <Link href="/dashboard/mentor">See the mentor dashboard</Link>
-                  </Button>
+        {!userId && (
+          <section className="py-20">
+            <div className="mx-auto max-w-6xl px-4 sm:px-6">
+              <div className="relative overflow-hidden rounded-2xl bg-primary px-6 py-14 text-center sm:px-12">
+                <div className="grid-bg absolute inset-0 opacity-20" />
+                <div className="relative">
+                  <h2 className="mx-auto max-w-2xl font-display text-3xl font-semibold tracking-tight text-primary-foreground sm:text-4xl">
+                    Been through it? Pass it on.
+                  </h2>
+                  <p className="mx-auto mt-3 max-w-xl text-primary-foreground/80">
+                    Share your experience and mentor students on your own schedule.
+                  </p>
+                  <div className="mt-8">
+                    <Button size="lg" variant="secondary" className="w-full sm:w-auto" asChild>
+                      <Link href="/signup/mentor">Apply as a mentor</Link>
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </main>
 
       <SiteFooter />

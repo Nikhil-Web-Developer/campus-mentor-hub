@@ -55,10 +55,10 @@ export default function StudentDashboardPage() {
         </Button>
       }
     >
-      <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
+      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
         {/* Main column */}
-        <div className="space-y-8">
-          <div className="grid gap-4 sm:grid-cols-3">
+        <div className="min-w-0 space-y-8">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard label="Upcoming sessions" value="3" icon={CalendarDays} />
             <StatCard label="Sessions completed" value="12" delta="+2 this month" icon={BookOpen} />
             <StatCard label="Mentors worked with" value="5" icon={Users} />
@@ -155,7 +155,7 @@ export default function StudentDashboardPage() {
         </div>
 
         {/* Sidebar */}
-        <aside className="space-y-5">
+        <aside className="min-w-0 space-y-5">
           <Card>
             <CardContent className="p-5">
               <h3 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">

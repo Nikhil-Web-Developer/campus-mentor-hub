@@ -1,4 +1,4 @@
-import { clerkMiddleware } from '@clerk/nextjs/server';
+import { clerkClient, clerkMiddleware } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
 export default clerkMiddleware(async (auth, request) => {
@@ -18,6 +18,12 @@ export default clerkMiddleware(async (auth, request) => {
     const signInUrl = new URL('/login', request.url);
     signInUrl.searchParams.set('redirect_url', request.url);
     return NextResponse.redirect(signInUrl);
+  }
+
+  const client = await clerkClient();
+  const user = await client.users.getUser(userId);
+  if (!user.firstName?.trim() || !user.lastName?.trim()) {
+    return NextResponse.redirect(new URL('/profile/complete', request.url));
   }
 
   if (isStudentDashboard || isMentorDashboard) {

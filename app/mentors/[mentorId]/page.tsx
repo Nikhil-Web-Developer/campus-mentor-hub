@@ -15,6 +15,7 @@ import {
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { MentorCard } from '@/components/mentor-card';
+import { SampleDataNotice } from '@/components/sample-data-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -46,14 +47,15 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
       <SiteHeader />
 
       <main className="flex-1">
-        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mx-auto w-full max-w-6xl min-w-0 px-4 py-8 sm:px-6">
           <Link href="/dashboard/student" className="text-sm font-medium text-muted-foreground hover:text-foreground">
             ← Back to mentors
           </Link>
 
-          <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_340px]">
+          <SampleDataNotice className="mt-4" />
+          <div className="mt-6 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
             {/* Main column */}
-            <div className="space-y-6">
+            <div className="min-w-0 space-y-6">
               {/* Header card */}
               <Card>
                 <CardContent className="p-6 sm:p-8">
@@ -64,7 +66,7 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
                         {initials}
                       </AvatarFallback>
                     </Avatar>
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                           {mentor.name}
@@ -155,7 +157,7 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
             </div>
 
             {/* Booking sidebar */}
-            <aside className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+            <aside className="min-w-0 space-y-5 lg:sticky lg:top-24 lg:self-start">
               <Card>
                 <CardContent className="p-6">
                   <div className="flex items-baseline gap-1">
@@ -177,7 +179,7 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
                   </Button>
                   <Separator className="my-5" />
                   <ul className="space-y-3 text-sm">
-                    <li className="flex items-center justify-between">
+                    <li className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2 text-muted-foreground">
                         <Languages className="h-4 w-4" /> Languages
                       </span>
@@ -185,13 +187,13 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
                         {mentor.languages.join(', ')}
                       </span>
                     </li>
-                    <li className="flex items-center justify-between">
+                    <li className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2 text-muted-foreground">
                         <Clock className="h-4 w-4" /> Response time
                       </span>
                       <span className="font-medium text-foreground">~2 hours</span>
                     </li>
-                    <li className="flex items-center justify-between">
+                    <li className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2 text-muted-foreground">
                         <Video className="h-4 w-4" /> Sessions held
                       </span>

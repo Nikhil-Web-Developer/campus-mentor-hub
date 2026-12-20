@@ -26,7 +26,7 @@ export function MentorCard({ mentor }: MentorCardProps) {
               {initials}
             </AvatarFallback>
           </Avatar>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h3 className="flex items-center gap-1 truncate font-display text-base font-semibold text-foreground">
               {mentor.name}
               <BadgeCheck className="h-4 w-4 shrink-0 text-accent" />

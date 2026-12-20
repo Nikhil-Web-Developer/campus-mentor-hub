@@ -7,9 +7,9 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
+    <div className="grid min-h-screen min-w-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* Left brand panel */}
-      <div className="relative hidden flex-col justify-between bg-primary p-10 lg:flex">
+      <div className="relative hidden min-w-0 flex-col justify-between bg-primary p-10 lg:flex">
         <div className="grid-bg absolute inset-0 opacity-15" />
         <Link href="/" className="relative flex items-center gap-2 text-primary-foreground">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-foreground/15">
@@ -25,6 +25,9 @@ export default function AuthLayout({
             Private video sessions, shared code editing, and chat — all in one room.
             Join 2,400+ students learning from mentors at Google, Stripe, Spotify and more.
           </p>
+          <p className="relative mt-2 text-xs text-primary-foreground/60">
+            Sample data: community figures are illustrative.
+          </p>
         </div>
         <p className="relative text-xs text-primary-foreground/60">
           © {new Date().getFullYear()} Office Hours
@@ -32,7 +35,7 @@ export default function AuthLayout({
       </div>
 
       {/* Right form panel */}
-      <div className="flex flex-col">
+      <div className="flex min-w-0 flex-col">
         <div className="flex items-center justify-between p-4 lg:justify-end">
           <Link href="/" className="flex items-center gap-2 lg:hidden">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -48,7 +51,7 @@ export default function AuthLayout({
           </span>
         </div>
         <div className="flex flex-1 items-center justify-center px-4 pb-12 sm:px-8">
-          <div className="w-full max-w-md">{children}</div>
+          <div className="w-full min-w-0 max-w-md">{children}</div>
         </div>
       </div>
     </div>

@@ -71,8 +71,8 @@ export default function MentorDashboardPage() {
         </Button>
       }
     >
-      <div className="space-y-8">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="min-w-0 space-y-8">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="This month's earnings" value="$1,240" delta="+18% vs Nov" icon={BadgeDollarSign} />
           <StatCard label="Upcoming sessions" value="4" icon={CalendarDays} />
           <StatCard label="Pending requests" value={String(bookingRequests.filter((r) => requestStates[r.id] === 'pending').length)} icon={UserCheck} />
