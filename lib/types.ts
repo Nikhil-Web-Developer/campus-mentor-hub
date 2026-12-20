@@ -3,21 +3,22 @@ export type UserRole = 'student' | 'mentor';
 export interface Mentor {
   id: string;
   name: string;
-  title: string;
-  company: string;
+  username?: string;
+  title?: string | null;
+  company?: string | null;
   avatarUrl: string;
-  headline: string;
-  bio: string;
+  headline?: string | null;
+  bio?: string | null;
   skills: string[];
-  experienceYears: number;
-  education: { degree: string; school: string; year: string }[];
-  rating: number;
-  reviewsCount: number;
-  sessionsCompleted: number;
-  hourlyRate: number;
-  timezone: string;
-  languages: string[];
-  isFeatured: boolean;
+  experienceYears?: number | null;
+  education?: { degree: string; school: string; year: string }[];
+  rating?: number | null;
+  reviewsCount?: number | null;
+  sessionsCompleted?: number | null;
+  hourlyRate?: number | null;
+  timezone?: string | null;
+  languages?: string[];
+  isFeatured?: boolean;
 }
 
 export interface Student {

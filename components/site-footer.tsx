@@ -17,7 +17,7 @@ const signedOutAccountLinks = [
 ];
 
 const resourceLinks = [
-  { label: 'Sample mentor profile', href: '/mentors/sarah-chen' },
+  { label: 'Browse mentors', href: '/#mentors' },
   { label: 'Testimonials', href: '/#testimonials' },
   { label: 'FAQ', href: '/#faq' },
 ];

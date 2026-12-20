@@ -23,10 +23,6 @@ export default function AuthLayout({
           </h2>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-primary-foreground/75">
             Private video sessions, shared code editing, and chat — all in one room.
-            Join 2,400+ students learning from mentors at Google, Stripe, Spotify and more.
-          </p>
-          <p className="relative mt-2 text-xs text-primary-foreground/60">
-            Sample data: community figures are illustrative.
           </p>
         </div>
         <p className="relative text-xs text-primary-foreground/60">

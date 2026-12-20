@@ -18,11 +18,11 @@ import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { MentorCard } from '@/components/mentor-card';
 import { SampleDataNotice } from '@/components/sample-data-notice';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { mentors, testimonials } from '@/lib/data';
+import { testimonials } from '@/lib/data';
+import { getApprovedMentors } from '@/lib/supabase/mentors';
 
 const steps = [
   {
@@ -75,7 +75,7 @@ const benefits = [
   {
     icon: Wallet,
     title: 'Student-friendly pricing',
-    description: 'Sessions start at $25/hour. No subscriptions, no booking fees.',
+    description: 'Mentor rates are shown on their profiles when available. No subscriptions or booking fees.',
   },
   {
     icon: ShieldCheck,
@@ -85,7 +85,10 @@ const benefits = [
 ];
 
 export default async function LandingPage() {
-  const { userId, sessionClaims } = await auth();
+  const [{ userId, sessionClaims }, mentorResult] = await Promise.all([
+    auth(),
+    getApprovedMentors(),
+  ]);
   const role = sessionClaims?.metadata?.role;
   const dashboardHref =
     role === 'student'
@@ -93,7 +96,8 @@ export default async function LandingPage() {
       : role === 'mentor'
         ? '/dashboard/mentor'
         : null;
-  const featured = mentors.filter((m) => m.isFeatured);
+  const featuredMentors = mentorResult.mentors.filter((mentor) => mentor.isFeatured);
+  const featured = (featuredMentors.length > 0 ? featuredMentors : mentorResult.mentors).slice(0, 3);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -106,11 +110,6 @@ export default async function LandingPage() {
             <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/60 to-background" />
             <div className="relative mx-auto max-w-6xl px-4 pb-20 pt-20 sm:px-6 sm:pb-24 sm:pt-28">
               <div className="mx-auto max-w-3xl text-center">
-                <SampleDataNotice className="mx-auto mb-4" />
-                <Badge variant="secondary" className="mb-5 gap-1.5 border border-primary/20 bg-white px-3 py-1 text-primary">
-                  <Star className="h-3.5 w-3.5 fill-warning text-warning" />
-                  Trusted by 2,400+ students at 180+ universities
-                </Badge>
                 <h1 className="font-display text-4xl font-semibold leading-tight tracking-tight text-foreground sm:text-5xl lg:text-6xl">
                   Learn from someone who has{' '}
                   <span className="text-accent">already made it</span>
@@ -130,27 +129,8 @@ export default async function LandingPage() {
                   </Button>
                 </div>
                 <p className="mt-4 text-xs text-muted-foreground">
-                  Free to browse · Sessions from $25/hour · First-session guarantee
+                  Free to browse · Mentor-set rates · First-session guarantee
                 </p>
-              </div>
-
-              <div className="mx-auto mt-14 max-w-4xl">
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  {[
-                    { value: '2,400+', label: 'Students mentored' },
-                    { value: '850+', label: 'Vetted mentors' },
-                    { value: '19k', label: 'Sessions held' },
-                    { value: '4.9', label: 'Average rating' },
-                  ].map((stat) => (
-                    <div
-                      key={stat.label}
-                      className="rounded-xl border border-border bg-white/90 p-4 text-center shadow-sm"
-                    >
-                      <div className="font-display text-2xl font-semibold text-foreground">{stat.value}</div>
-                      <div className="mt-1 text-xs text-muted-foreground">{stat.label}</div>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
           </section>
@@ -267,12 +247,21 @@ export default async function LandingPage() {
                 </Link>
               </Button>
             </div>
-            <SampleDataNotice className="mt-4" />
-            <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {featured.map((mentor) => (
-                <MentorCard key={mentor.id} mentor={mentor} />
-              ))}
-            </div>
+            {mentorResult.error ? (
+              <p role="alert" className="mt-6 rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center text-sm text-destructive">
+                Mentors could not be loaded. {mentorResult.error}
+              </p>
+            ) : featured.length === 0 ? (
+              <p className="mt-6 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                No mentors yet
+              </p>
+            ) : (
+              <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {featured.map((mentor) => (
+                  <MentorCard key={mentor.id} mentor={mentor} />
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -285,6 +274,7 @@ export default async function LandingPage() {
                 Students who found their edge
               </h2>
             </div>
+            <SampleDataNotice className="mx-auto mt-4" />
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {testimonials.map((t) => (
                 <Card key={t.id} className="flex flex-col">
@@ -339,7 +329,7 @@ export default async function LandingPage() {
                 {
                   question: 'How much does a session cost?',
                   answer:
-                    'Sessions start at $25 per hour, with each mentor setting an individual rate.',
+                    'Each mentor sets an individual rate, which is shown on their profile when available.',
                 },
                 {
                   question: 'Can I become a mentor?',

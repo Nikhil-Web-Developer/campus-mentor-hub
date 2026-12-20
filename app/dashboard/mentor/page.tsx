@@ -7,7 +7,6 @@ import {
   CalendarDays,
   Check,
   MessageSquare,
-  Star,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -76,7 +75,6 @@ export default function MentorDashboardPage() {
           <StatCard label="This month's earnings" value="$1,240" delta="+18% vs Nov" icon={BadgeDollarSign} />
           <StatCard label="Upcoming sessions" value="4" icon={CalendarDays} />
           <StatCard label="Pending requests" value={String(bookingRequests.filter((r) => requestStates[r.id] === 'pending').length)} icon={UserCheck} />
-          <StatCard label="Rating" value={mentor.rating.toFixed(1)} delta="132 reviews" icon={Star} />
         </div>
 
         {/* Profile management (collapsible) */}
@@ -93,12 +91,12 @@ export default function MentorDashboardPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="tz">Time zone</Label>
-                  <Input id="tz" value={mentor.timezone} readOnly className="bg-muted" />
+                  <Input id="tz" value={mentor.timezone ?? ''} readOnly className="bg-muted" />
                 </div>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="headline">Headline</Label>
-                <Input id="headline" value={headline} onChange={(e) => setHeadline(e.target.value)} />
+                <Input id="headline" value={headline ?? ''} onChange={(e) => setHeadline(e.target.value)} />
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border p-4">
                 <div>

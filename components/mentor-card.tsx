@@ -21,7 +21,7 @@ export function MentorCard({ mentor }: MentorCardProps) {
       <CardContent className="flex flex-1 flex-col p-6">
         <div className="flex items-start gap-4">
           <Avatar className="h-16 w-16 border-2 border-border">
-            <AvatarImage src={mentor.avatarUrl} alt={mentor.name} />
+            {mentor.avatarUrl && <AvatarImage src={mentor.avatarUrl} alt={mentor.name} />}
             <AvatarFallback className="bg-primary/10 font-display text-lg text-primary">
               {initials}
             </AvatarFallback>
@@ -31,41 +31,59 @@ export function MentorCard({ mentor }: MentorCardProps) {
               {mentor.name}
               <BadgeCheck className="h-4 w-4 shrink-0 text-accent" />
             </h3>
-            <p className="truncate text-sm text-muted-foreground">
-              {mentor.title} · {mentor.company}
-            </p>
-            <div className="mt-1 flex items-center gap-1 text-sm">
-              <Star className="h-3.5 w-3.5 fill-warning text-warning" />
-              <span className="font-semibold text-foreground">{mentor.rating.toFixed(1)}</span>
-              <span className="text-muted-foreground">({mentor.reviewsCount})</span>
-            </div>
+            {(mentor.title || mentor.company) && (
+              <p className="truncate text-sm text-muted-foreground">
+                {[mentor.title, mentor.company].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            {(mentor.rating != null || mentor.reviewsCount != null) && (
+              <div className="mt-1 flex items-center gap-1 text-sm">
+                {mentor.rating != null && (
+                  <>
+                    <Star className="h-3.5 w-3.5 fill-warning text-warning" />
+                    <span className="font-semibold text-foreground">{mentor.rating.toFixed(1)}</span>
+                  </>
+                )}
+                {mentor.reviewsCount != null && (
+                  <span className="text-muted-foreground">
+                    {mentor.rating != null ? `(${mentor.reviewsCount})` : `${mentor.reviewsCount} reviews`}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        {mentor.skills.length > 0 && <div className="mt-4 flex flex-wrap gap-1.5">
           {mentor.skills.slice(0, 3).map((skill) => (
             <Badge key={skill} variant="secondary" className="font-normal">
               {skill}
             </Badge>
           ))}
-        </div>
+        </div>}
 
-        <div className="mt-4 flex items-center gap-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <MapPin className="h-3.5 w-3.5" /> {mentor.timezone}
-          </span>
-          <span className="flex items-center gap-1">
-            <Clock className="h-3.5 w-3.5" /> {mentor.experienceYears} yrs
-          </span>
-        </div>
+        {(mentor.timezone || mentor.experienceYears != null) && (
+          <div className="mt-4 flex items-center gap-4 text-xs text-muted-foreground">
+            {mentor.timezone && (
+              <span className="flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5" /> {mentor.timezone}
+              </span>
+            )}
+            {mentor.experienceYears != null && (
+              <span className="flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" /> {mentor.experienceYears} yrs
+              </span>
+            )}
+          </div>
+        )}
       </CardContent>
       <CardFooter className="justify-between border-t border-border bg-muted/50 py-4">
-        <div>
+        {mentor.hourlyRate != null ? <div>
           <span className="font-display text-lg font-semibold text-foreground">
             ${mentor.hourlyRate}
           </span>
           <span className="text-sm text-muted-foreground"> / hour</span>
-        </div>
+        </div> : <span />}
         <Button size="sm" asChild>
           <Link href={`/mentors/${mentor.id}`}>View profile</Link>
         </Button>
