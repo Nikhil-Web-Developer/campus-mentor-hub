@@ -5,9 +5,11 @@ export default clerkMiddleware(async (auth, request) => {
   const { pathname } = request.nextUrl;
   const isStudentDashboard = pathname.startsWith('/dashboard/student');
   const isMentorDashboard = pathname.startsWith('/dashboard/mentor');
+  const isAdminRoute = pathname.startsWith('/admin');
   const isProtectedRoute =
     isStudentDashboard ||
     isMentorDashboard ||
+    isAdminRoute ||
     pathname.startsWith('/book') ||
     pathname.startsWith('/room');
 
@@ -40,6 +42,10 @@ export default clerkMiddleware(async (auth, request) => {
     if (isMentorDashboard && role === 'student') {
       return NextResponse.redirect(new URL('/dashboard/student', request.url));
     }
+  }
+
+  if (isAdminRoute && sessionClaims.metadata?.role !== 'admin') {
+    return NextResponse.redirect(new URL('/', request.url));
   }
 });
 

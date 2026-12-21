@@ -89,7 +89,7 @@ export async function getApprovedMentors(): Promise<ApprovedMentorsResult> {
     const supabase = createSupabaseServerClient();
     const { data: mentorRows, error: mentorError } = await supabase
       .from('mentor_profiles')
-      .select('*')
+      .select('user_id,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
       .eq('status', 'approved');
 
     if (mentorError) {
@@ -103,10 +103,21 @@ export async function getApprovedMentors(): Promise<ApprovedMentorsResult> {
 
     if (userIds.length === 0) return { mentors: [], error: null };
 
-    const { data: profileRows, error: profileError } = await supabase
+    const profileResult = await supabase
       .from('profiles')
-      .select('*')
+      .select('user_id,full_name,avatar_url,username')
       .in('user_id', userIds);
+    let profileRows: Row[] | null = (profileResult.data ?? []) as Row[];
+    let profileError = profileResult.error;
+
+    if (profileError?.message.toLowerCase().includes('username')) {
+      const profileFallback = await supabase
+        .from('profiles')
+        .select('user_id,full_name,avatar_url')
+        .in('user_id', userIds);
+      profileRows = (profileFallback.data ?? []) as Row[];
+      profileError = profileFallback.error;
+    }
 
     if (profileError) {
       return { mentors: [], error: `Could not load mentor profiles: ${profileError.message}` };

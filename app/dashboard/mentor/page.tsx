@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
+import { MentorApplicationSection } from '@/components/mentor-application-section';
 import { SessionCard } from '@/components/session-card';
 import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
@@ -71,6 +72,8 @@ export default function MentorDashboardPage() {
       }
     >
       <div className="min-w-0 space-y-8">
+        <MentorApplicationSection />
+
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="This month's earnings" value="$1,240" delta="+18% vs Nov" icon={BadgeDollarSign} />
           <StatCard label="Upcoming sessions" value="4" icon={CalendarDays} />

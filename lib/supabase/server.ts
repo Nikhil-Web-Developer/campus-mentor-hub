@@ -3,7 +3,7 @@ import 'server-only';
 import { auth } from '@clerk/nextjs/server';
 import { createClient } from '@supabase/supabase-js';
 
-export function createSupabaseServerClient() {
+export function createSupabaseServerClient(accessToken?: string | null) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -14,6 +14,7 @@ export function createSupabaseServerClient() {
   }
 
   return createClient(supabaseUrl, supabasePublishableKey, {
-    accessToken: async () => (await auth()).getToken(),
+    accessToken: async () =>
+      accessToken === undefined ? (await auth()).getToken() : accessToken,
   });
 }
