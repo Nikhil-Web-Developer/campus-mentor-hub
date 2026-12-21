@@ -12,7 +12,7 @@ interface EnsureProfileOptions {
   avatarUrl: string;
 }
 
-function resolveFullName({
+export function resolveFullName({
   fullName,
   firstName,
   lastName,
@@ -41,9 +41,11 @@ async function syncFullName(
     .select('user_id');
 
   if (error) {
+    console.error(`Could not sync the profile name: ${error.message}`);
     throw new Error(`Could not sync the profile name: ${error.message}`);
   }
   if (updatedRows.length > 0) return;
+  console.error('Could not sync the profile name: Supabase updated 0 rows.');
 
   const { data, error: checkError } = await supabase
     .from('profiles')
@@ -76,7 +78,9 @@ async function ensureProfile(
     throw new Error(`Could not check the profiles row: ${error.message}`);
   }
   if (data) {
-    await syncFullName(supabase, userId, fullName);
+    if (data.full_name !== fullName) {
+      await syncFullName(supabase, userId, fullName);
+    }
     return;
   }
 

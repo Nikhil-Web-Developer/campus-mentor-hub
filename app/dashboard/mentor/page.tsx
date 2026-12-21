@@ -12,19 +12,16 @@ import {
 } from 'lucide-react';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { MentorApplicationSection } from '@/components/mentor-application-section';
+import { SampleDataNotice } from '@/components/sample-data-notice';
 import { SessionCard } from '@/components/session-card';
 import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   bookingRequests,
   mentorAvailability,
-  mentors,
   pastSessions,
   upcomingSessions,
 } from '@/lib/data';
@@ -32,14 +29,10 @@ import {
 type RequestState = 'pending' | 'accepted' | 'declined';
 
 export default function MentorDashboardPage() {
-  const mentor = mentors[0]; // demo: Sarah Chen viewing her own dashboard
   const [requestStates, setRequestStates] = useState<Record<string, RequestState>>(
     Object.fromEntries(bookingRequests.map((r) => [r.id, 'pending' as RequestState]))
   );
   const [availability, setAvailability] = useState(mentorAvailability);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [rate, setRate] = useState(String(mentor.hourlyRate));
-  const [headline, setHeadline] = useState(mentor.headline);
 
   const setRequest = (id: string, state: RequestState) =>
     setRequestStates((prev) => ({ ...prev, [id]: state }));
@@ -66,61 +59,33 @@ export default function MentorDashboardPage() {
       backHref="/"
       backLabel="Back to home"
       actions={
-        <Button variant="outline" className="bg-white" onClick={() => setProfileOpen((v) => !v)}>
-          {profileOpen ? 'Close profile editor' : 'Edit profile'}
+        <Button variant="outline" className="bg-white" asChild>
+          <a href="#mentor-application">Edit profile</a>
         </Button>
       }
     >
       <div className="min-w-0 space-y-8">
         <MentorApplicationSection />
 
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="This month's earnings" value="$1,240" delta="+18% vs Nov" icon={BadgeDollarSign} />
-          <StatCard label="Upcoming sessions" value="4" icon={CalendarDays} />
-          <StatCard label="Pending requests" value={String(bookingRequests.filter((r) => requestStates[r.id] === 'pending').length)} icon={UserCheck} />
-        </div>
+        <div className="space-y-4 border-t border-border pt-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-foreground">
+                Sessions &amp; availability
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Booking requests, earnings, and weekly slots will appear here once live booking is connected.
+              </p>
+            </div>
+            <SampleDataNotice />
+          </div>
 
-        {/* Profile management (collapsible) */}
-        {profileOpen && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="font-display text-lg">Profile management</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="rate">Hourly rate (USD)</Label>
-                  <Input id="rate" type="number" min={15} value={rate} onChange={(e) => setRate(e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="tz">Time zone</Label>
-                  <Input id="tz" value={mentor.timezone ?? ''} readOnly className="bg-muted" />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="headline">Headline</Label>
-                <Input id="headline" value={headline ?? ''} onChange={(e) => setHeadline(e.target.value)} />
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-border p-4">
-                <div>
-                  <p className="text-sm font-medium text-foreground">Accept new students</p>
-                  <p className="text-xs text-muted-foreground">
-                    Turn off to hide your profile from search while keeping existing sessions.
-                  </p>
-                </div>
-                <Switch defaultChecked />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" className="bg-white" onClick={() => setProfileOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={() => setProfileOpen(false)}>
-                  <Check className="mr-2 h-4 w-4" /> Save changes
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <StatCard label="This month's earnings" value="$1,240" delta="+18% vs Nov" icon={BadgeDollarSign} />
+            <StatCard label="Upcoming sessions" value="4" icon={CalendarDays} />
+            <StatCard label="Pending requests" value={String(bookingRequests.filter((r) => requestStates[r.id] === 'pending').length)} icon={UserCheck} />
+          </div>
+        </div>
 
         <Tabs defaultValue="requests">
           <TabsList>
