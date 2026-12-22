@@ -1,11 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useSession } from '@clerk/nextjs';
+import { useAuth } from '@clerk/nextjs';
 import { createClient } from '@supabase/supabase-js';
 
 export function useSupabaseClient() {
-  const { session } = useSession();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -18,8 +18,9 @@ export function useSupabaseClient() {
   return useMemo(
     () =>
       createClient(supabaseUrl, supabasePublishableKey, {
-        accessToken: async () => (session ? session.getToken() : null),
+        accessToken: async () =>
+          isLoaded && isSignedIn ? getToken({ skipCache: true }) : null,
       }),
-    [session, supabaseUrl, supabasePublishableKey]
+    [getToken, isLoaded, isSignedIn, supabaseUrl, supabasePublishableKey]
   );
 }

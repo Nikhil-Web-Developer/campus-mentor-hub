@@ -9,11 +9,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const clerkToken = await getToken();
-  if (!clerkToken) {
-    return NextResponse.json({ error: 'A valid Clerk session token is required' }, { status: 401 });
-  }
-
   let requestBody: unknown;
   try {
     requestBody = await request.json();
@@ -29,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid session ID is required' }, { status: 400 });
   }
 
-  const supabase = createSupabaseServerClient(clerkToken);
+  const supabase = createSupabaseServerClient(getToken);
   const { data: session, error: sessionError } = await supabase
     .from('sessions')
     .select('id,mentor_id,student_id,status')
@@ -37,7 +32,11 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (sessionError) {
-    console.error(`Could not verify LiveKit session access: ${sessionError.message}`);
+    console.error('Could not verify LiveKit session access:', {
+      message: sessionError.message,
+      code: sessionError.code,
+      details: sessionError.details,
+    });
     return NextResponse.json({ error: 'Could not verify session access' }, { status: 500 });
   }
 

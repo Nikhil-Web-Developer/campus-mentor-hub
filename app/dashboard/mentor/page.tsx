@@ -21,7 +21,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   bookingRequests,
-  mentorAvailability,
   pastSessions,
   upcomingSessions,
 } from '@/lib/data';
@@ -32,24 +31,9 @@ export default function MentorDashboardPage() {
   const [requestStates, setRequestStates] = useState<Record<string, RequestState>>(
     Object.fromEntries(bookingRequests.map((r) => [r.id, 'pending' as RequestState]))
   );
-  const [availability, setAvailability] = useState(mentorAvailability);
 
   const setRequest = (id: string, state: RequestState) =>
     setRequestStates((prev) => ({ ...prev, [id]: state }));
-
-  const toggleSlot = (day: string, slot: string) =>
-    setAvailability((prev) =>
-      prev.map((d) =>
-        d.day === day
-          ? {
-              ...d,
-              slots: d.slots.includes(slot)
-                ? d.slots.filter((s) => s !== slot)
-                : [...d.slots, slot].sort(),
-            }
-          : d
-      )
-    );
 
   return (
     <DashboardShell
@@ -171,40 +155,12 @@ export default function MentorDashboardPage() {
               </CardHeader>
               <CardContent>
                 <p className="mb-5 text-sm text-muted-foreground">
-                  Click a time to toggle it. Students only see slots you leave enabled.
+                  Set your weekly slots in the mentor application. Approved availability is shown to students.
                 </p>
-                <div className="space-y-3">
-                  {availability.map((d) => (
-                    <div
-                      key={d.day}
-                      className="flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center"
-                    >
-                      <span className="w-24 text-sm font-medium text-foreground">{d.day}</span>
-                      <div className="flex flex-wrap gap-2">
-                        {['9:00 AM', '10:00 AM', '2:00 PM', '3:00 PM', '4:00 PM', '5:00 PM', '6:00 PM', '7:00 PM'].map(
-                          (slot) => {
-                            const active = d.slots.includes(slot);
-                            return (
-                              <button
-                                key={slot}
-                                onClick={() => toggleSlot(d.day, slot)}
-                                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                                  active
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-input bg-white text-muted-foreground hover:border-primary/50'
-                                }`}
-                              >
-                                {slot}
-                              </button>
-                            );
-                          }
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-5 flex justify-end">
-                  <Button>Save availability</Button>
+                <div className="flex justify-end">
+                  <Button variant="outline" className="bg-white" asChild>
+                    <a href="#mentor-application">Edit application availability</a>
+                  </Button>
                 </div>
               </CardContent>
             </Card>

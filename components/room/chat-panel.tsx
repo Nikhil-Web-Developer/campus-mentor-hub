@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@clerk/nextjs';
 import { Lock, MessagesSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,22 +44,19 @@ function isRoomMessage(value: unknown): value is RoomMessage {
 
 function mergeRoomMessage(
   current: ChatMessageView[],
-  incoming: RoomMessage
+  incomingMessages: ChatMessageView[]
 ): ChatMessageView[] {
-  if (current.some((message) => message.id === incoming.id)) return current;
+  const merged = new Map(current.map((message) => [message.id, message]));
 
-  const optimistic = current.find(
-    (message) =>
-      message.id.startsWith('optimistic-') &&
-      message.sendState === 'sending' &&
-      message.sender_id === incoming.sender_id &&
-      message.body === incoming.body &&
-      Math.abs(
-        new Date(message.created_at).getTime() - new Date(incoming.created_at).getTime()
-      ) < 10000
-  );
+  for (const incoming of incomingMessages) {
+    merged.set(incoming.id, {
+      ...merged.get(incoming.id),
+      ...incoming,
+      sendState: incoming.sendState,
+    });
+  }
 
-  return [...current.filter((message) => message.id !== optimistic?.id), incoming].sort(
+  return Array.from(merged.values()).sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
   );
 }
@@ -71,11 +69,16 @@ export function ChatPanel({
   initialMessages,
 }: ChatPanelProps) {
   const supabase = useSupabaseClient();
-  const [messages, setMessages] = useState<ChatMessageView[]>(initialMessages);
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const [messages, setMessages] = useState<ChatMessageView[]>(() =>
+    mergeRoomMessage([], initialMessages)
+  );
   const [body, setBody] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [realtimeError, setRealtimeError] = useState<string | null>(null);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'live' | 'failed'>(
+    'connecting'
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -87,34 +90,24 @@ export function ChatPanel({
 
   useEffect(() => {
     let active = true;
-    const channel = supabase
-      .channel(`room-messages-${sessionId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          const incoming = payload.new;
-          if (!isRoomMessage(incoming) || incoming.session_id !== sessionId) return;
-          setMessages((current) => mergeRoomMessage(current, incoming));
-        }
-      )
-      .subscribe((status) => {
-        if (!active) return;
-        if (status === 'SUBSCRIBED') {
-          setRealtimeConnected(true);
-          setRealtimeError(null);
-        } else {
-          setRealtimeConnected(false);
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            setRealtimeError('Live updates are unavailable. Reconnecting…');
-          }
-        }
-      });
+    let realtimeSubscribed = false;
+    let subscriptionStarted = false;
+    let pollTimer: number | null = null;
+    let tokenRefreshTimer: number | null = null;
+    setRealtimeStatus('connecting');
+    setRealtimeError(null);
+
+    const startPolling = () => {
+      if (pollTimer !== null) return;
+      pollTimer = window.setInterval(() => {
+        if (!realtimeSubscribed) void loadMessages();
+      }, 2000);
+    };
+    const stopPolling = () => {
+      if (pollTimer === null) return;
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    };
 
     const loadMessages = async () => {
       try {
@@ -132,12 +125,7 @@ export function ChatPanel({
         if (!active) return;
 
         setLoadError(null);
-        setMessages((current) =>
-          fetchedMessages.reduce<ChatMessageView[]>(
-            (combined, message) => mergeRoomMessage(combined, message),
-            current
-          )
-        );
+        setMessages((current) => mergeRoomMessage(current, fetchedMessages));
       } catch (error) {
         if (active) {
           setLoadError(error instanceof Error ? error.message : 'Could not load room messages.');
@@ -145,22 +133,117 @@ export function ChatPanel({
       }
     };
 
+    const channel = supabase
+      .channel(`room-messages-${sessionId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `session_id=eq.${sessionId}`,
+        },
+        (payload) => {
+          if (!isRoomMessage(payload?.new)) {
+            console.warn('Ignoring malformed room-message Realtime payload.');
+            return;
+          }
+          const incoming = payload.new;
+          if (incoming.session_id !== sessionId) return;
+          setMessages((current) => mergeRoomMessage(current, [incoming]));
+        }
+      );
+
+    const subscribeToMessages = async () => {
+      if (!isLoaded) {
+        setRealtimeStatus('connecting');
+        startPolling();
+        return;
+      }
+      if (!isSignedIn) {
+        const reason = 'Sign in to enable live message updates.';
+        setRealtimeStatus('failed');
+        setRealtimeError(reason);
+        startPolling();
+        return;
+      }
+
+      try {
+        const token = await getToken({ skipCache: true });
+        if (!active) return;
+        if (!token) {
+          setRealtimeStatus('failed');
+          setRealtimeError('Clerk session token is unavailable.');
+          startPolling();
+          return;
+        }
+        await supabase.realtime.setAuth(token);
+        if (!active) return;
+
+        if (!subscriptionStarted) {
+          subscriptionStarted = true;
+          channel.subscribe((status, error) => {
+            if (!active) return;
+            if (status === 'SUBSCRIBED') {
+              realtimeSubscribed = true;
+              stopPolling();
+              setRealtimeStatus('live');
+              setRealtimeError(null);
+              return;
+            }
+            realtimeSubscribed = false;
+            startPolling();
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              const reason = error?.message ?? `Realtime subscription ${status.toLowerCase()}.`;
+              console.error('Room messages Realtime subscription failed:', reason);
+              setRealtimeStatus('failed');
+              setRealtimeError(reason);
+            } else {
+              setRealtimeStatus('connecting');
+            }
+          });
+        }
+      } catch (error) {
+        if (!active) return;
+        const reason =
+          error instanceof Error ? error.message : 'Could not authenticate the Realtime subscription.';
+        console.error('Room messages Realtime setup failed:', reason);
+        realtimeSubscribed = false;
+        setRealtimeStatus('failed');
+        setRealtimeError(reason);
+        startPolling();
+      }
+    };
+
     void loadMessages();
+    startPolling();
+    void subscribeToMessages();
+    if (isLoaded && isSignedIn) {
+      tokenRefreshTimer = window.setInterval(() => {
+        void subscribeToMessages();
+      }, 45_000);
+    }
     return () => {
       active = false;
+      stopPolling();
+      if (tokenRefreshTimer !== null) window.clearInterval(tokenRefreshTimer);
       void supabase.removeChannel(channel);
     };
-  }, [sessionId, supabase]);
+  }, [getToken, isLoaded, isSignedIn, sessionId, supabase]);
 
   async function sendToServer(
-    text: string
+    text: string,
+    id: string
   ): Promise<{ message?: RoomMessage; error?: string }> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch(`/api/room/${sessionId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ body: text }),
+        signal: controller.signal,
+        body: JSON.stringify({ id, body: text }),
       });
       const json: { message?: RoomMessage; error?: string } = await res.json();
       if (!res.ok) {
@@ -170,8 +253,13 @@ export function ChatPanel({
       return { message: json.message };
     } catch (error) {
       return {
-        error: error instanceof Error ? error.message : 'The message request failed.',
+        error:
+          error instanceof DOMException && error.name === 'AbortError'
+            ? 'Sending timed out. Check whether the message arrived before retrying.'
+            : 'The message could not be sent. Please try again.',
       };
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }
 
@@ -180,7 +268,7 @@ export function ChatPanel({
     const trimmed = body.trim();
     if (!trimmed) return;
 
-    const optimisticId = `optimistic-${crypto.randomUUID()}`;
+    const optimisticId = crypto.randomUUID();
     const optimistic: ChatMessageView = {
       id: optimisticId,
       session_id: sessionId,
@@ -189,59 +277,79 @@ export function ChatPanel({
       created_at: new Date().toISOString(),
       sendState: 'sending',
     };
-    setMessages((current) => [...current, optimistic]);
+    setMessages((current) => mergeRoomMessage(current, [optimistic]));
     setBody('');
 
-    const result = await sendToServer(trimmed);
-
-    setMessages((current) =>
-      current.map((message) => {
-        if (message.id !== optimisticId) return message;
-        if (!result.message) {
-          return {
-            ...message,
-            sendState: 'error',
-            sendError: result.error ?? 'The message could not be sent.',
-          };
-        }
-        return { ...result.message, sendState: 'sent' };
-      })
-    );
+    const result = await sendToServer(trimmed, optimisticId);
 
     if (result.message) {
+      const savedMessage = result.message;
+      setMessages((current) =>
+        mergeRoomMessage(current, [{ ...savedMessage, sendState: 'sent' }])
+      );
       window.setTimeout(() => {
         setMessages((current) =>
           current.map((message) =>
-            message.id === result.message?.id
+            message.id === savedMessage.id
               ? { ...message, sendState: undefined }
               : message
           )
         );
       }, 1500);
+    } else {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === optimisticId
+            ? {
+                ...message,
+                sendState: 'error',
+                sendError: result.error ?? 'The message could not be sent.',
+              }
+            : message
+        )
+      );
     }
   }
 
   return (
-    <div className="flex h-full flex-col bg-white">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-foreground">
           <MessagesSquare className="h-4 w-4 text-primary" /> Private chat
         </h2>
         <span
           className={cn(
             'flex items-center gap-1 text-xs font-medium',
-            realtimeConnected ? 'text-emerald-600' : 'text-muted-foreground'
+            realtimeStatus === 'live'
+              ? 'text-emerald-600'
+              : realtimeStatus === 'failed'
+                ? 'text-destructive'
+                : 'text-muted-foreground'
           )}
         >
-          <Lock className="h-3 w-3" /> {realtimeConnected ? 'Live' : 'Connecting'}
+          <Lock className="h-3 w-3" />
+          {realtimeStatus === 'live'
+            ? 'Live'
+            : realtimeStatus === 'failed'
+              ? 'Failed'
+              : 'Connecting'}
         </span>
       </div>
 
-      <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
+      <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
         {(loadError || realtimeError) && (
-          <p role="alert" className="text-xs text-destructive">
-            {loadError ?? realtimeError}
-          </p>
+          <div className="space-y-1">
+            {loadError && (
+              <p role="alert" className="text-xs text-destructive">
+                {loadError}
+              </p>
+            )}
+            {realtimeError && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Live updates failed: {realtimeError}. Syncing every 2 seconds.
+              </p>
+            )}
+          </div>
         )}
         {messages.map((message) => {
           const isCurrentUser = message.sender_id === currentUserId;
@@ -284,9 +392,10 @@ export function ChatPanel({
         })}
       </div>
 
-      <form className="border-t border-border p-3" onSubmit={handleSend}>
+      <form className="shrink-0 border-t border-border p-3" onSubmit={handleSend}>
         <div className="flex gap-2">
           <Input
+            className="min-w-0"
             placeholder="Type a message…"
             aria-label="Message input"
             value={body}

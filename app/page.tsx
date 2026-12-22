@@ -242,7 +242,7 @@ export default async function LandingPage() {
                 </h2>
               </div>
               <Button variant="outline" asChild>
-                <Link href="/dashboard/student">
+                <Link href="/mentors">
                   Browse all mentors <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </Button>

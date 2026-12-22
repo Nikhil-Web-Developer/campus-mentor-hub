@@ -51,7 +51,7 @@ export async function createBooking(input: CreateBookingInput): Promise<CreateBo
   }
 
   try {
-    const supabase = createSupabaseServerClient(token);
+    const supabase = createSupabaseServerClient(getToken);
     const { data: mentor, error: mentorError } = await supabase
       .from('mentor_profiles')
       .select('user_id')

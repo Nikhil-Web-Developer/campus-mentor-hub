@@ -10,13 +10,15 @@ interface RoomPageProps {
 export default async function RoomPage({ params }: RoomPageProps) {
   const { sessionId } = await params;
   const { userId, getToken } = await auth();
-  if (!userId) return <RoomUnavailable />;
-
-  const token = await getToken();
-  if (!token) {
-    throw new Error('Could not verify the Clerk session token for this room.');
+  if (!userId) {
+    console.warn('[TEMP room access debug] Unauthenticated room request.', {
+      roomId: sessionId,
+      currentUserId: null,
+    });
+    return <RoomUnavailable />;
   }
-  const supabase = createSupabaseServerClient(token);
+
+  const supabase = createSupabaseServerClient(getToken);
 
   const { data: session, error: sessionError } = await supabase
     .from('sessions')
@@ -24,8 +26,31 @@ export default async function RoomPage({ params }: RoomPageProps) {
     .eq('id', sessionId)
     .maybeSingle();
 
+  const sessionRow = session
+    ? {
+        id: session.id,
+        mentor_id: session.mentor_id,
+        student_id: session.student_id,
+        status: session.status,
+      }
+    : null;
+  console.info('[TEMP room access debug] Session lookup.', {
+    roomId: sessionId,
+    currentUserId: userId,
+    supabaseError: sessionError
+      ? {
+          message: sessionError.message,
+          code: sessionError.code,
+          details: sessionError.details,
+        }
+      : null,
+    row: sessionRow,
+    participantMatch: Boolean(
+      session && (session.mentor_id === userId || session.student_id === userId)
+    ),
+  });
+
   if (sessionError) {
-    console.error(`Could not load room session ${sessionId}: ${sessionError.message}`);
     throw new Error(`Could not load room session: ${sessionError.message}`);
   }
 
@@ -45,11 +70,15 @@ export default async function RoomPage({ params }: RoomPageProps) {
 
   const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
-    .select('user_id,full_name')
+    .select('user_id,full_name,avatar_url')
     .in('user_id', [session.mentor_id, session.student_id]);
 
   if (profilesError) {
-    console.error(`Could not load room participant profiles: ${profilesError.message}`);
+    console.error('Could not load room participant profiles:', {
+      message: profilesError.message,
+      code: profilesError.code,
+      details: profilesError.details,
+    });
     throw new Error(`Could not load room participant profiles: ${profilesError.message}`);
   }
 
@@ -58,6 +87,8 @@ export default async function RoomPage({ params }: RoomPageProps) {
   );
   const mentorProfile = profileMap.get(session.mentor_id);
   const studentProfile = profileMap.get(session.student_id);
+  const mentorAvatarUrl =
+    typeof mentorProfile?.avatar_url === 'string' ? mentorProfile.avatar_url : '';
 
   let currentUserName = '';
 
@@ -102,7 +133,11 @@ export default async function RoomPage({ params }: RoomPageProps) {
     .order('created_at', { ascending: true });
 
   if (messagesError) {
-    console.error(`Could not load messages for room ${sessionId}: ${messagesError.message}`);
+    console.error(`Could not load messages for room ${sessionId}:`, {
+      message: messagesError.message,
+      code: messagesError.code,
+      details: messagesError.details,
+    });
     throw new Error(`Could not load room messages: ${messagesError.message}`);
   }
 
@@ -121,6 +156,8 @@ export default async function RoomPage({ params }: RoomPageProps) {
       currentUserId={userId}
       currentUserName={currentUserName}
       otherUserName={otherUserName}
+      mentorName={mentorName}
+      mentorAvatarUrl={mentorAvatarUrl}
       sessionTopic={session.topic}
       startTime={startTime}
       leaveHref={leaveHref}

@@ -8,6 +8,9 @@ export default async function ProfileCompletePage() {
 
   const client = await clerkClient();
   const user = await client.users.getUser(userId);
+  if (user.publicMetadata.role === 'mentor') {
+    redirect('/auth/redirect');
+  }
   if (user.firstName?.trim() && user.lastName?.trim()) {
     redirect('/auth/redirect');
   }

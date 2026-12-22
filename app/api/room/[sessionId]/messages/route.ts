@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 async function getAuthorizedSession(sessionId: string) {
   const { userId, getToken } = await auth();
   if (!userId) {
@@ -15,7 +17,7 @@ async function getAuthorizedSession(sessionId: string) {
     };
   }
 
-  const supabase = createSupabaseServerClient(token);
+  const supabase = createSupabaseServerClient(getToken);
   const { data: session, error } = await supabase
     .from('sessions')
     .select('id,mentor_id,student_id,status')
@@ -77,14 +79,26 @@ export async function POST(
     typeof requestBody === 'object' && requestBody !== null && 'body' in requestBody
       ? requestBody.body
       : null;
+  const messageId =
+    typeof requestBody === 'object' && requestBody !== null && 'id' in requestBody
+      ? requestBody.id
+      : undefined;
   const trimmed = typeof body === 'string' ? body.trim() : '';
+  if (messageId !== undefined && (typeof messageId !== 'string' || !UUID_PATTERN.test(messageId))) {
+    return NextResponse.json({ error: 'A valid message ID is required' }, { status: 400 });
+  }
   if (!trimmed || trimmed.length > 2000) {
     return NextResponse.json({ error: 'Message must be between 1 and 2000 characters' }, { status: 400 });
   }
 
   const { data, error } = await access.supabase
     .from('messages')
-    .insert({ session_id: sessionId, sender_id: access.userId, body: trimmed })
+    .insert({
+      ...(typeof messageId === 'string' ? { id: messageId } : {}),
+      session_id: sessionId,
+      sender_id: access.userId,
+      body: trimmed,
+    })
     .select('id,session_id,sender_id,body,created_at')
     .single();
 

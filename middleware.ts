@@ -22,15 +22,16 @@ export default clerkMiddleware(async (auth, request) => {
     return NextResponse.redirect(signInUrl);
   }
 
-  const client = await clerkClient();
-  const user = await client.users.getUser(userId);
-  if (!user.firstName?.trim() || !user.lastName?.trim()) {
-    return NextResponse.redirect(new URL('/profile/complete', request.url));
+  const role = sessionClaims.metadata?.role;
+  if (role !== 'mentor') {
+    const client = await clerkClient();
+    const user = await client.users.getUser(userId);
+    if (!user.firstName?.trim() || !user.lastName?.trim()) {
+      return NextResponse.redirect(new URL('/profile/complete', request.url));
+    }
   }
 
   if (isStudentDashboard || isMentorDashboard) {
-    const role = sessionClaims.metadata?.role;
-
     if (role !== 'student' && role !== 'mentor') {
       return NextResponse.redirect(new URL('/signup/role', request.url));
     }

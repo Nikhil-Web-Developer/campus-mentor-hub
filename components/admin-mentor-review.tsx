@@ -27,6 +27,7 @@ export interface MentorReviewEntry {
   education: string | null;
   workEmail: string | null;
   whyMentor: string | null;
+  availability: string[];
   submittedAt: string;
 }
 
@@ -154,6 +155,7 @@ export function AdminMentorReview({
                   <DataLine label="Education" value={application.education} />
                   <DataLine label="Work email" value={application.workEmail} />
                   <DataLine label="Why mentor" value={application.whyMentor} />
+                  <DataLine label="Weekly availability" value={application.availability.join(', ')} />
                 </dl>
               </section>
 

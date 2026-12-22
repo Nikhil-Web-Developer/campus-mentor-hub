@@ -74,6 +74,9 @@ export async function adminSetMentorStatus(
 
     revalidatePath('/admin');
     revalidatePath('/dashboard/mentor');
+    revalidatePath('/dashboard/student');
+    revalidatePath('/mentors');
+    revalidatePath('/');
     return {
       ok: true,
       message: parsed.data.status === 'approved' ? 'Mentor application approved.' : 'Mentor application rejected.',

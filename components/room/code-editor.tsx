@@ -67,7 +67,7 @@ export function CodeEditor({
             <Play className="mr-1.5 h-3.5 w-3.5" />
             {isRunning ? 'Running...' : 'Run'}
           </Button>
-          <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-700/50 bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-300">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-700/50 bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-300">
             <Users className="h-3 w-3" /> Live Collaborative Sync
           </div>
         </div>

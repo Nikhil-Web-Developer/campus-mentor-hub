@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 
-const RUNTIME_MAP: Record<string, { language: string; version: string }> = {
-  TypeScript: { language: 'typescript', version: '5.0.3' },
-  JavaScript: { language: 'javascript', version: '18.15.0' },
-  Python: { language: 'python', version: '3.10.0' },
-  Java: { language: 'java', version: '15.0.2' },
-  Go: { language: 'go', version: '1.16.2' },
-  SQL: { language: 'sqlite3', version: '3.36.0' },
+const RUNTIME_MAP: Record<string, { language: string; version: string; filename: string }> = {
+  TypeScript: { language: 'typescript', version: '5.0.3', filename: 'main.ts' },
+  JavaScript: { language: 'javascript', version: '18.15.0', filename: 'main.js' },
+  Python: { language: 'python', version: '3.10.0', filename: 'main.py' },
+  Java: { language: 'java', version: '15.0.2', filename: 'Main.java' },
+  Go: { language: 'go', version: '1.16.2', filename: 'main.go' },
+  SQL: { language: 'sqlite3', version: '3.36.0', filename: 'main.sql' },
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
 export async function POST(req: Request) {
   const { userId } = await auth();
@@ -16,41 +20,105 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { language, code } = await req.json();
-  const runtime = RUNTIME_MAP[language];
-  if (!runtime) {
-    return NextResponse.json({ error: `Unsupported language: ${language}` }, { status: 400 });
+  let requestBody: unknown;
+  try {
+    requestBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
+  if (!isRecord(requestBody) || typeof requestBody.language !== 'string' || typeof requestBody.code !== 'string') {
+    return NextResponse.json({ error: 'A language and source code are required.' }, { status: 400 });
+  }
+
+  const runtime = RUNTIME_MAP[requestBody.language];
+  if (!runtime) {
+    return NextResponse.json({ error: `Unsupported language: ${requestBody.language}` }, { status: 400 });
+  }
+  if (requestBody.code.length > 50_000) {
+    return NextResponse.json({ error: 'Source code must be 50,000 characters or fewer.' }, { status: 413 });
+  }
+
+  const configuredRunnerUrl = process.env.CODE_RUNNER_URL;
+  if (!configuredRunnerUrl) {
+    return NextResponse.json(
+      {
+        error:
+          'Code execution is not configured. Set CODE_RUNNER_URL to a trusted sandbox runner (Piston: https://emkc.org/api/v2/piston/execute).',
+      },
+      { status: 503 }
+    );
+  }
+
+  let runnerUrl: URL;
   try {
-    const res = await fetch('https://emkc.org', {
+    runnerUrl = new URL(configuredRunnerUrl);
+    if (runnerUrl.protocol !== 'https:' && runnerUrl.protocol !== 'http:') {
+      throw new Error('Unsupported protocol');
+    }
+  } catch {
+    return NextResponse.json(
+      { error: 'Code execution is unavailable because CODE_RUNNER_URL is invalid.' },
+      { status: 503 }
+    );
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  let runnerResponse: Response;
+  try {
+    runnerResponse = await fetch(runnerUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
       body: JSON.stringify({
         language: runtime.language,
         version: runtime.version,
-        files: [{ content: String(code ?? '') }],
+        files: [{ name: runtime.filename, content: requestBody.code }],
       }),
     });
-
-    if (!res.ok) {
-      return NextResponse.json({ error: 'Code runner service unavailable' }, { status: 502 });
-    }
-
-    const data = await res.json();
-    const stdout: string = data?.run?.stdout ?? '';
-    const stderr: string = data?.run?.stderr ?? data?.compile?.stderr ?? '';
-
-    const lines: string[] = [];
-    if (stdout) lines.push(...stdout.trimEnd().split('\n'));
-    if (stderr) lines.push(...stderr.trimEnd().split('\n').map((l: string) => `Error: ${l}`));
-    if (lines.length === 0) lines.push('✓ Executed with no output');
-
-    return NextResponse.json({ lines });
-  } catch (err) {
+  } catch {
+    console.error('Configured code runner request failed or timed out.');
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Execution failed' },
-      { status: 500 }
+      { error: 'The code execution service is unavailable. Please try again later.' },
+      { status: 502 }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!runnerResponse.ok) {
+    console.error('Configured code runner returned an unsuccessful response:', runnerResponse.status);
+    return NextResponse.json(
+      { error: 'The code execution service could not run this request.' },
+      { status: 502 }
     );
   }
+
+  let result: unknown;
+  try {
+    result = await runnerResponse.json();
+  } catch {
+    return NextResponse.json(
+      { error: 'The code execution service returned an invalid response.' },
+      { status: 502 }
+    );
+  }
+
+  const run = isRecord(result) && isRecord(result.run) ? result.run : {};
+  const compile = isRecord(result) && isRecord(result.compile) ? result.compile : {};
+  const stdout = typeof run.stdout === 'string' ? run.stdout : '';
+  const stderr =
+    typeof run.stderr === 'string'
+      ? run.stderr
+      : typeof compile.stderr === 'string'
+        ? compile.stderr
+        : '';
+
+  const lines: string[] = [];
+  if (stdout) lines.push(...stdout.trimEnd().split('\n'));
+  if (stderr) lines.push(...stderr.trimEnd().split('\n').map((line) => `Error: ${line}`));
+  if (lines.length === 0) lines.push('✓ Executed with no output');
+
+  return NextResponse.json({ lines });
 }

@@ -216,8 +216,8 @@ LiveKit requires `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` serv
 | Availability records | Not persisted |
 | Private chat | Persisted for accepted sessions with participant RLS |
 | Video conferencing | LiveKit; requires server configuration |
-| Collaborative code editing | Preview only |
-| Code execution | Simulated |
+| Collaborative code editing | Live Supabase Realtime broadcast; session content is not persisted |
+| Code execution | Sandboxed runner endpoint; requires `CODE_RUNNER_URL` |
 | Payments | Not implemented |
 | Notifications | Not implemented |
 

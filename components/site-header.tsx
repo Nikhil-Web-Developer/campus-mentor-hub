@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 const navLinks = [
   { href: '/#how-it-works', label: 'How it works' },
   { href: '/#benefits', label: 'Benefits' },
-  { href: '/#mentors', label: 'Mentors' },
+  { href: '/mentors', label: 'Mentors' },
   { href: '/#testimonials', label: 'Testimonials' },
   { href: '/#faq', label: 'FAQ' },
 ];

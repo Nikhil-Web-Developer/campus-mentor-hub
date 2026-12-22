@@ -41,8 +41,41 @@ const optionalPositiveNumber = z.union([
 
 const skillsSchema = z.array(z.string().trim().min(1)).max(30);
 const languageSchema = z.array(z.string().trim().min(1)).max(20);
+const availabilitySlotSchema = z.object({
+  day_of_week: z.number().int().min(0).max(6),
+  slot_time: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'Choose a valid time.'),
+});
+
+function validateAvailabilitySlots(
+  slots: Array<{ day_of_week: number; slot_time: string }>,
+  context: z.RefinementCtx
+) {
+  const seen = new Set<string>();
+  slots.forEach((slot, index) => {
+    const key = `${slot.day_of_week}:${slot.slot_time}`;
+    if (seen.has(key)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [index],
+        message: 'Availability slots cannot be duplicated.',
+      });
+    }
+    seen.add(key);
+  });
+}
+
+const availabilitySchema = z
+  .array(availabilitySlotSchema)
+  .max(56)
+  .superRefine(validateAvailabilitySlots);
+const requiredAvailabilitySchema = z
+  .array(availabilitySlotSchema)
+  .min(1, 'Select at least one weekly availability slot.')
+  .max(56)
+  .superRefine(validateAvailabilitySlots);
 
 export const mentorApplicationDraftSchema = z.object({
+  full_name: textDraft(160),
   headline: textDraft(160),
   bio: textDraft(5000),
   company: textDraft(160),
@@ -61,9 +94,11 @@ export const mentorApplicationDraftSchema = z.object({
   education: textDraft(2000),
   work_email: optionalEmail,
   why_mentor: textDraft(5000),
+  availability: availabilitySchema,
 });
 
 export const mentorApplicationSubmitSchema = z.object({
+  full_name: requiredText('Name', 160),
   headline: requiredText('Headline', 160),
   bio: z.string().trim().min(80, 'Bio must be at least 80 characters.').max(5000, 'Bio is too long.'),
   company: requiredText('Company', 160),
@@ -82,9 +117,16 @@ export const mentorApplicationSubmitSchema = z.object({
   education: requiredText('Education', 2000),
   work_email: z.string().trim().email('Enter a valid work email address.'),
   why_mentor: requiredText('Why you want to mentor', 5000),
+  availability: requiredAvailabilitySchema,
 });
 
+export interface MentorAvailabilitySlot {
+  day_of_week: number;
+  slot_time: string;
+}
+
 export interface MentorApplicationFormValues {
+  full_name: string;
   headline: string;
   bio: string;
   company: string;
@@ -100,4 +142,5 @@ export interface MentorApplicationFormValues {
   education: string;
   work_email: string;
   why_mentor: string;
+  availability: MentorAvailabilitySlot[];
 }

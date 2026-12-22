@@ -49,7 +49,9 @@ function mapMentor(mentorProfile: Row, profile: Row | undefined): Mentor | null 
   if (!id) return null;
 
   const username = profile ? firstString(profile, ['username']) : null;
-  const name = profile ? firstString(profile, ['full_name']) ?? username : null;
+  const name =
+    firstString(mentorProfile, ['full_name']) ??
+    (profile ? firstString(profile, ['full_name']) ?? username : null);
   const rawEducation = mentorProfile.education;
   const education = Array.isArray(rawEducation)
     ? rawEducation.flatMap((item) => {
@@ -89,7 +91,7 @@ export async function getApprovedMentors(): Promise<ApprovedMentorsResult> {
     const supabase = createSupabaseServerClient();
     const { data: mentorRows, error: mentorError } = await supabase
       .from('mentor_profiles')
-      .select('user_id,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
+      .select('user_id,full_name,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
       .eq('status', 'approved');
 
     if (mentorError) {

@@ -12,12 +12,12 @@ export default async function AuthRedirectPage() {
   const user = await client.users.getUser(userId);
   const role = user.publicMetadata.role;
 
-  if (!user.firstName?.trim() || !user.lastName?.trim()) {
-    redirect('/profile/complete');
-  }
-
   if (role !== 'student' && role !== 'mentor') {
     redirect('/signup/role');
+  }
+
+  if (role !== 'mentor' && (!user.firstName?.trim() || !user.lastName?.trim())) {
+    redirect('/profile/complete');
   }
 
   try {

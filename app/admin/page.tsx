@@ -27,6 +27,27 @@ function stringList(value: unknown): string[] {
   return [];
 }
 
+function availabilityList(value: unknown): string[] {
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((slot) => {
+    if (
+      typeof slot !== 'object' ||
+      slot === null ||
+      !('day_of_week' in slot) ||
+      !('slot_time' in slot) ||
+      typeof slot.day_of_week !== 'number' ||
+      !Number.isInteger(slot.day_of_week) ||
+      slot.day_of_week < 0 ||
+      slot.day_of_week > 6 ||
+      typeof slot.slot_time !== 'string'
+    ) {
+      return [];
+    }
+    return [`${days[slot.day_of_week]} ${slot.slot_time}`];
+  });
+}
+
 function educationText(row: Row): string | null {
   const value = row.education;
   if (typeof value === 'string') return value;
@@ -45,7 +66,7 @@ export default async function AdminPage() {
     const supabase = createSupabaseServerClient();
     const { data: mentorRows, error: mentorError } = await supabase
       .from('mentor_profiles')
-      .select('user_id,status,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
+      .select('user_id,status,full_name,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
       .eq('status', 'pending');
 
     if (mentorError) throw new Error(`Could not load pending mentors: ${mentorError.message}`);
@@ -59,7 +80,7 @@ export default async function AdminPage() {
       const [applicationResult, profileResult] = await Promise.all([
         supabase
           .from('mentor_applications')
-          .select('user_id,linkedin_url,github_url,portfolio_url,years_experience,education,work_email,why_mentor,submitted_at')
+          .select('user_id,full_name,availability,linkedin_url,github_url,portfolio_url,years_experience,education,work_email,why_mentor,submitted_at')
           .in('user_id', userIds)
           .not('submitted_at', 'is', null),
         supabase
@@ -105,7 +126,7 @@ export default async function AdminPage() {
 
         return [{
           userId: targetUser,
-          name: (profile ? text(profile, 'full_name') : null) ?? (profile ? text(profile, 'username') : null) ?? 'Mentor',
+          name: text(application, 'full_name') ?? text(mentor, 'full_name') ?? (profile ? text(profile, 'full_name') : null) ?? (profile ? text(profile, 'username') : null) ?? 'Mentor',
           username: profile ? text(profile, 'username') : null,
           headline: text(mentor, 'headline'),
           bio: text(mentor, 'bio'),
@@ -122,6 +143,7 @@ export default async function AdminPage() {
           education: educationText(application),
           workEmail: text(application, 'work_email'),
           whyMentor: text(application, 'why_mentor'),
+          availability: availabilityList(application.availability),
           submittedAt,
         }];
       });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   getMentorApplicationData,
   saveMentorApplication,
@@ -15,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { MentorApplicationFormValues } from '@/lib/mentor-application-schema';
 
 const emptyValues: MentorApplicationFormValues = {
+  full_name: '',
   headline: '',
   bio: '',
   company: '',
@@ -30,7 +32,80 @@ const emptyValues: MentorApplicationFormValues = {
   education: '',
   work_email: '',
   why_mentor: '',
+  availability: [],
 };
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const availabilityTimes = ['09:00', '10:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
+
+function formatAvailabilityTime(time: string): string {
+  const [hourPart, minutes] = time.split(':');
+  const hour = Number(hourPart);
+  return `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+function AvailabilityPicker({
+  value,
+  onChange,
+}: {
+  value: MentorApplicationFormValues['availability'];
+  onChange: (value: MentorApplicationFormValues['availability']) => void;
+}) {
+  const selected = new Set(value.map((slot) => `${slot.day_of_week}:${slot.slot_time}`));
+
+  function toggleSlot(dayOfWeek: number, slotTime: string) {
+    const key = `${dayOfWeek}:${slotTime}`;
+    onChange(
+      selected.has(key)
+        ? value.filter((slot) => `${slot.day_of_week}:${slot.slot_time}` !== key)
+        : [...value, { day_of_week: dayOfWeek, slot_time: slotTime }].sort(
+            (left, right) =>
+              left.day_of_week - right.day_of_week ||
+              left.slot_time.localeCompare(right.slot_time)
+          )
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="font-semibold text-foreground">Weekly availability</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Select the weekly times students can request, using the time zone above.
+        </p>
+      </div>
+      <input type="hidden" name="availability" value={JSON.stringify(value)} />
+      <div className="space-y-3">
+        {weekdays.map((day, dayOfWeek) => (
+          <div key={day} className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-start">
+            <span className="w-24 shrink-0 pt-1 text-sm font-medium text-foreground">{day}</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label={`${day} availability`}>
+              {availabilityTimes.map((slotTime) => {
+                const isSelected = selected.has(`${dayOfWeek}:${slotTime}`);
+                return (
+                  <button
+                    key={slotTime}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={`${day} ${formatAvailabilityTime(slotTime)}`}
+                    onClick={() => toggleSlot(dayOfWeek, slotTime)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-input bg-white text-muted-foreground hover:border-primary/50'
+                    }`}
+                  >
+                    {formatAvailabilityTime(slotTime)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function TagInput({
   label,
@@ -171,6 +246,10 @@ function statusMessage(result: Extract<LoadMentorApplicationResult, { ok: true }
 export function MentorApplicationSection() {
   const [values, setValues] = useState<MentorApplicationFormValues>(emptyValues);
   const [application, setApplication] = useState<LoadMentorApplicationResult | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<MentorApplicationActionResult | null>(null);
@@ -181,7 +260,10 @@ export function MentorApplicationSection() {
       .then((result) => {
         if (!active) return;
         setApplication(result);
-        if (result.ok) setValues(result.values);
+        if (result.ok) {
+          setValues(result.values);
+          setAvatarUrl(result.avatarUrl);
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -197,6 +279,63 @@ export function MentorApplicationSection() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview?.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+    };
+  }, [avatarPreview]);
+
+  async function uploadAvatar(file: File, input: HTMLInputElement) {
+    setAvatarError(null);
+    setAvatarPreview(null);
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setAvatarError('Choose a JPG, PNG, or WebP image.');
+      input.value = '';
+      return;
+    }
+    if (file.size === 0) {
+      setAvatarError('The selected image is empty.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('The image must be 5 MB or smaller.');
+      input.value = '';
+      return;
+    }
+
+    setAvatarPreview(URL.createObjectURL(file));
+    setUploadingAvatar(true);
+    try {
+      const body = new FormData();
+      body.set('file', file);
+      const response = await fetch('/api/mentor/avatar', {
+        method: 'POST',
+        body,
+        credentials: 'same-origin',
+      });
+      const result: { avatarUrl?: unknown; error?: unknown } = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof result.error === 'string' ? result.error : 'Could not upload your photo.'
+        );
+      }
+      if (typeof result.avatarUrl !== 'string') {
+        throw new Error('The upload service returned an invalid photo URL.');
+      }
+      setAvatarUrl(result.avatarUrl);
+      setAvatarPreview(null);
+    } catch (error) {
+      setAvatarError(
+        error instanceof Error ? error.message : 'Could not upload your photo. Please try again.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+      input.value = '';
+    }
+  }
 
   function update<K extends keyof MentorApplicationFormValues>(
     key: K,
@@ -268,10 +407,56 @@ export function MentorApplicationSection() {
                       <h3 className="font-semibold text-foreground">Public profile</h3>
                       <p className="text-sm text-muted-foreground">These details appear on your mentor profile.</p>
                     </div>
+                    <div className="flex items-center gap-4">
+                      <Avatar className="h-16 w-16 border-2 border-border">
+                        {(avatarPreview || avatarUrl) && (
+                          <AvatarImage
+                            src={avatarPreview || avatarUrl || ''}
+                            alt={values.full_name || 'Mentor profile photo'}
+                          />
+                        )}
+                        <AvatarFallback className="bg-primary/10 font-display text-lg text-primary">
+                          {values.full_name
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .map((part) => part[0])
+                            .join('') || 'M'}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 space-y-1.5">
+                        <Label htmlFor="mentor-avatar-upload">Profile photo</Label>
+                        <Input
+                          id="mentor-avatar-upload"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingAvatar}
+                          aria-describedby="mentor-avatar-help"
+                          className="h-auto max-w-sm p-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1 file:text-sm file:font-medium file:text-foreground"
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0];
+                            if (file) void uploadAvatar(file, event.currentTarget);
+                          }}
+                        />
+                        <p id="mentor-avatar-help" className="text-xs text-muted-foreground">
+                          JPG, PNG, or WebP · maximum 5 MB. Your photo appears on your public profile.
+                        </p>
+                        {uploadingAvatar && (
+                          <p role="status" className="text-xs text-muted-foreground">
+                            Uploading photo…
+                          </p>
+                        )}
+                        {avatarError && (
+                          <p role="alert" className="text-xs text-destructive">
+                            {avatarError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Full name" name="full_name" value={values.full_name} onChange={(value) => update('full_name', value)} required />
+                      <Field label="Company" name="company" value={values.company} onChange={(value) => update('company', value)} required />
+                      <Field label="Role / job title" name="job_title" value={values.job_title} onChange={(value) => update('job_title', value)} required />
                       <Field label="Headline" name="headline" value={values.headline} onChange={(value) => update('headline', value)} />
-                      <Field label="Company" name="company" value={values.company} onChange={(value) => update('company', value)} />
-                      <Field label="Job title" name="job_title" value={values.job_title} onChange={(value) => update('job_title', value)} />
                       <Field label="Hourly rate (USD)" name="hourly_rate" value={values.hourly_rate} onChange={(value) => update('hourly_rate', value)} type="number" />
                       <Field label="Time zone" name="timezone" value={values.timezone} onChange={(value) => update('timezone', value)} placeholder="e.g. America/Los_Angeles" />
                     </div>
@@ -283,6 +468,13 @@ export function MentorApplicationSection() {
                       <TagInput label="Skills" name="skills" tags={values.skills} onChange={(tags) => update('skills', tags)} placeholder="Type a skill and press Enter" />
                       <TagInput label="Languages" name="languages" tags={values.languages} onChange={(languages) => update('languages', languages)} placeholder="Type a language and press Enter" />
                     </div>
+                  </section>
+
+                  <section className="space-y-4 border-t border-border pt-6">
+                    <AvailabilityPicker
+                      value={values.availability}
+                      onChange={(availability) => update('availability', availability)}
+                    />
                   </section>
 
                   <section className="space-y-4 border-t border-border pt-6">

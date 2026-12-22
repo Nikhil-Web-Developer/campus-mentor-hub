@@ -66,7 +66,7 @@ export default async function SupabaseDebugPage() {
     };
   } else {
     try {
-      const supabase = createSupabaseServerClient(token);
+      const supabase = createSupabaseServerClient();
       const { count, error } = await supabase
         .from('profiles')
         .select('user_id', { count: 'exact', head: true });
