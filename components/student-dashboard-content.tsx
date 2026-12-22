@@ -188,7 +188,7 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
                 </div>
               </div>
               <Button className="mt-4 w-full" asChild>
-                <Link href="/room">Enter mentorship room</Link>
+                <Link href={`/room/${upcomingSessions[0].id}`}>Enter mentorship room</Link>
               </Button>
             </CardContent>
           </Card>

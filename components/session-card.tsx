@@ -41,7 +41,7 @@ export function SessionCard({ session }: SessionCardProps) {
         </div>
         {session.status === 'upcoming' ? (
           <Button size="sm" asChild className="shrink-0">
-            <Link href="/room">
+            <Link href={`/room/${session.id}`}>
               <Video className="mr-2 h-4 w-4" /> Join room
             </Link>
           </Button>

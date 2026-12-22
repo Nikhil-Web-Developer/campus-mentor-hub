@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { Mentor } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { SampleDataNotice } from '@/components/sample-data-notice';
+import { createBooking } from '@/app/book/actions';
 
 const TIMES = ['9:00 AM', '10:30 AM', '1:00 PM', '3:00 PM', '4:30 PM', '6:00 PM'];
 
@@ -32,20 +32,45 @@ const TOPICS = [
   'Other',
 ];
 
-interface Slot { day: number; label: string }
+interface Slot { dateKey: string; label: string }
+
+function getScheduledAt(
+  dateKey: string,
+  timeLabel: string,
+  timezone?: string | null
+): string | null {
+  const time = timeLabel.match(/^(\d{1,2}):(\d{2}) (AM|PM)$/);
+  const [year, month, day] = dateKey.split('-').map(Number);
+  if (!time || !year || !month || !day) return null;
+
+  let hour = Number(time[1]) % 12;
+  if (time[3] === 'PM') hour += 12;
+  const minute = Number(time[2]);
+  const offset = timezone?.match(/\(UTC([+-])(\d{1,2})(?::(\d{2}))?\)/);
+  let timestamp: number;
+
+  if (offset) {
+    const offsetMinutes =
+      (Number(offset[2]) * 60 + Number(offset[3] ?? 0)) * (offset[1] === '+' ? 1 : -1);
+    timestamp = Date.UTC(year, month - 1, day, hour, minute) - offsetMinutes * 60_000;
+  } else {
+    timestamp = new Date(year, month - 1, day, hour, minute).getTime();
+  }
+
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
 
 export function BookingForm({ mentor }: { mentor: Mentor }) {
-
-  // Build the next 14 days as bookable days.
   const days: Slot[] = useMemo(() => {
     const out: Slot[] = [];
     const now = new Date();
+    now.setHours(0, 0, 0, 0);
     for (let i = 1; out.length < 14; i++) {
       const d = new Date(now);
       d.setDate(now.getDate() + i);
       if (d.getDay() !== 0) {
         out.push({
-          day: d.getDate(),
+          dateKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
           label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
         });
       }
@@ -54,19 +79,54 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
   }, []);
 
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedDay, setSelectedDay] = useState<string>(days[0].label);
+  const [selectedDay, setSelectedDay] = useState<string>(days[0].dateKey);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [duration, setDuration] = useState(60);
   const [topic, setTopic] = useState(TOPICS[0]);
   const [notes, setNotes] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const visibleDays = days.slice(weekOffset * 7, weekOffset * 7 + 7);
+  const selectedDayLabel = days.find((day) => day.dateKey === selectedDay)?.label ?? '';
   const price = mentor.hourlyRate != null
     ? Math.round((mentor.hourlyRate * duration) / 60)
     : null;
 
   const canConfirm = Boolean(selectedTime);
+
+  async function handleConfirm() {
+    if (!selectedTime) return;
+    const scheduledAt = getScheduledAt(selectedDay, selectedTime, mentor.timezone);
+    if (!scheduledAt) {
+      setSubmitError('Select a valid date and time.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await createBooking({
+        mentorId: mentor.id,
+        scheduledAt,
+        durationMinutes: duration,
+        topic,
+        notes,
+      });
+      if (!result.ok) {
+        setSubmitError(result.error);
+        return;
+      }
+      setConfirmed(true);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error ? error.message : 'The booking could not be saved. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   if (confirmed) {
     return (
@@ -82,10 +142,9 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
                 Session requested
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Your {duration}-minute session with {mentor.name} on {selectedDay} at{' '}
+                Your {duration}-minute session with {mentor.name} on {selectedDayLabel} at{' '}
                 {selectedTime} was sent. You will get an email once it is confirmed.
               </p>
-              <SampleDataNotice className="mt-4 text-left" />
               <div className="mt-6 flex flex-col gap-2">
                 <Button asChild>
                   <Link href="/dashboard/student">View my sessions</Link>
@@ -117,7 +176,6 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
           <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
             Book a session
           </h1>
-          <SampleDataNotice className="mt-3" />
 
           <div className="mt-8 grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
             {/* Left: calendar + details */}
@@ -154,12 +212,12 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
                       <button
                         key={d.label}
                         onClick={() => {
-                          setSelectedDay(d.label);
+                          setSelectedDay(d.dateKey);
                           setSelectedTime(null);
                         }}
                         className={cn(
                           'rounded-lg border px-2 py-3 text-center text-xs font-medium transition-colors',
-                          selectedDay === d.label
+                          selectedDay === d.dateKey
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-input bg-white text-foreground hover:border-primary/50'
                         )}
@@ -271,7 +329,7 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
                   <div className="mt-5 space-y-2 border-t border-border pt-5 text-sm">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Date</span>
-                      <span className="font-medium text-foreground">{selectedDay}</span>
+                      <span className="font-medium text-foreground">{selectedDayLabel}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Time</span>
@@ -299,9 +357,19 @@ export function BookingForm({ mentor }: { mentor: Mentor }) {
                     </div>
                   )}
 
-                  <Button className="mt-5 w-full" size="lg" disabled={!canConfirm} onClick={() => setConfirmed(true)}>
-                    Confirm booking
+                  <Button
+                    className="mt-5 w-full"
+                    size="lg"
+                    disabled={!canConfirm || isSubmitting}
+                    onClick={() => void handleConfirm()}
+                  >
+                    {isSubmitting ? 'Submitting…' : 'Confirm booking'}
                   </Button>
+                  {submitError && (
+                    <p role="alert" className="mt-2 text-center text-xs text-destructive">
+                      {submitError}
+                    </p>
+                  )}
                   {!canConfirm && (
                     <p className="mt-2 text-center text-xs text-muted-foreground">
                       Select a time slot to continue.

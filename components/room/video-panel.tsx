@@ -1,128 +1,235 @@
 'use client';
 
-import { useState } from 'react';
-import { Mic, MicOff, Video, VideoOff, MonitorUp, PhoneOff, Shield } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ConnectionState, Track } from 'livekit-client';
+import {
+  ControlBar,
+  GridLayout,
+  LiveKitRoom,
+  ParticipantTile,
+  RoomAudioRenderer,
+  useConnectionState,
+  useTracks,
+} from '@livekit/components-react';
+import { PhoneOff, Shield } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface VideoPanelProps {
-  mentorName: string;
-  mentorAvatar: string;
-  studentName: string;
+  sessionId: string;
   sessionTopic: string;
+  startTime: string;
+  leaveHref: string;
 }
 
-function ParticipantTile({
-  name,
-  avatarUrl,
-  isSelf,
-  camOn,
-  micOn,
+interface LiveKitCredentials {
+  token: string;
+  serverUrl: string;
+}
+
+function ConnectionStateMonitor({
+  onChange,
 }: {
-  name: string;
-  avatarUrl?: string;
-  isSelf?: boolean;
-  camOn: boolean;
-  micOn: boolean;
+  onChange: (state: ConnectionState) => void;
 }) {
-  const initials = name
-    .split(' ')
-    .map((n) => n[0])
-    .join('');
+  const state = useConnectionState();
+
+  useEffect(() => onChange(state), [onChange, state]);
+  return null;
+}
+
+function LiveKitConference({
+  onConnectionStateChange,
+  onDeviceError,
+}: {
+  onConnectionStateChange: (state: ConnectionState) => void;
+  onDeviceError: (message: string) => void;
+}) {
+  const tracks = useTracks(
+    [
+      { source: Track.Source.Camera, withPlaceholder: true },
+      { source: Track.Source.ScreenShare, withPlaceholder: false },
+    ],
+    { onlySubscribed: false }
+  );
+
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-8">
-      {camOn ? (
-        <>
-          <Avatar className="h-20 w-20 border-2 border-slate-600">
-            {avatarUrl && <AvatarImage src={avatarUrl} alt={name} />}
-            <AvatarFallback className="bg-slate-800 font-display text-xl text-slate-200">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <p className="mt-1 text-xs text-slate-500">Live video connects when the session starts</p>
-        </>
-      ) : (
-        <>
-          <Avatar className="h-20 w-20 border-2 border-slate-600">
-            {avatarUrl && <AvatarImage src={avatarUrl} alt={name} />}
-            <AvatarFallback className="bg-slate-800 font-display text-xl text-slate-200">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <p className="mt-2 text-xs text-slate-400">Camera is off</p>
-        </>
-      )}
-      <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-md bg-slate-800/90 px-2 py-1 text-xs font-medium text-slate-200">
-        {micOn ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3 text-red-400" />}
-        {name}
-        {isSelf && <span className="text-slate-500">(you)</span>}
+    <>
+      <RoomAudioRenderer />
+      <ConnectionStateMonitor onChange={onConnectionStateChange} />
+      <div className="flex min-h-0 flex-1 flex-col gap-3 pt-3">
+        <GridLayout
+          tracks={tracks}
+          className="min-h-0 flex-1 overflow-hidden rounded-xl border border-slate-700 bg-slate-900"
+        >
+          <ParticipantTile />
+        </GridLayout>
+        <ControlBar
+          controls={{
+            microphone: true,
+            camera: true,
+            screenShare: true,
+            chat: false,
+            leave: false,
+            settings: true,
+          }}
+          onDeviceError={({ error }) => onDeviceError(error.message)}
+        />
       </div>
-    </div>
+    </>
   );
 }
 
-export function VideoPanel({ mentorName, mentorAvatar, studentName, sessionTopic }: VideoPanelProps) {
-  const [camOn, setCamOn] = useState(true);
-  const [micOn, setMicOn] = useState(true);
+function getConnectionLabel(state: ConnectionState): string {
+  switch (state) {
+    case ConnectionState.Connected:
+      return 'Connected';
+    case ConnectionState.Connecting:
+      return 'Connecting';
+    case ConnectionState.Reconnecting:
+      return 'Reconnecting';
+    case ConnectionState.SignalReconnecting:
+      return 'Restoring signal';
+    case ConnectionState.Disconnected:
+      return 'Disconnected';
+  }
+}
+
+export function VideoPanel({
+  sessionId,
+  sessionTopic,
+  startTime,
+  leaveHref,
+}: VideoPanelProps) {
+  const [credentials, setCredentials] = useState<LiveKitCredentials | null>(null);
+  const [isLoadingToken, setIsLoadingToken] = useState(true);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionState, setConnectionState] = useState<ConnectionState>(
+    ConnectionState.Disconnected
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    async function requestToken() {
+      try {
+        const response = await fetch('/api/livekit/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ sessionId }),
+        });
+        const result: {
+          token?: unknown;
+          serverUrl?: unknown;
+          error?: string;
+        } = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result.error ?? `Could not authorize video (HTTP ${response.status})`);
+        }
+        if (typeof result.token !== 'string' || typeof result.serverUrl !== 'string') {
+          throw new Error('The video service returned an invalid access token.');
+        }
+        if (!active) return;
+
+        setCredentials({ token: result.token, serverUrl: result.serverUrl });
+        setTokenError(null);
+      } catch (error) {
+        if (active) {
+          setTokenError(
+            error instanceof Error ? error.message : 'Could not authorize video access.'
+          );
+        }
+      } finally {
+        if (active) setIsLoadingToken(false);
+      }
+    }
+
+    void requestToken();
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
+
+  const connectionLabel = isLoadingToken
+    ? 'Checking access'
+    : tokenError
+      ? 'Unavailable'
+      : getConnectionLabel(connectionState);
+  const isConnected = connectionState === ConnectionState.Connected && !tokenError;
 
   return (
-    <div className="flex h-full flex-col bg-slate-950 p-4">
-      <div className="flex items-center justify-between">
+    <div
+      data-lk-theme="default"
+      className="flex h-full min-h-0 flex-col bg-slate-950 p-4"
+    >
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-display text-sm font-semibold text-slate-100">
             {sessionTopic}
           </p>
-          <p className="text-xs text-slate-500">Private mentorship room</p>
+          <p className="text-xs text-slate-500">Private mentorship room · {startTime}</p>
         </div>
-        <Badge variant="secondary" className="shrink-0 gap-1 border border-amber-500/30 bg-amber-500/10 text-amber-300">
-          <Shield className="h-3 w-3" /> Sample data
+        <Badge
+          variant="secondary"
+          className={cn(
+            'shrink-0 gap-1 border',
+            isConnected
+              ? 'border-emerald-700 bg-emerald-950 text-emerald-300'
+              : 'border-slate-700 bg-slate-800 text-slate-300'
+          )}
+        >
+          <Shield className="h-3 w-3" /> {connectionLabel}
         </Badge>
       </div>
 
-      <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
-        <ParticipantTile name={mentorName} avatarUrl={mentorAvatar} camOn={camOn} micOn />
-        <ParticipantTile name={studentName} isSelf camOn={camOn} micOn={micOn} />
-      </div>
+      {tokenError && (
+        <p role="alert" className="mt-3 text-center text-xs text-amber-300">
+          {tokenError}
+        </p>
+      )}
+      {connectionError && (
+        <p role="alert" className="mt-3 text-center text-xs text-amber-300">
+          {connectionError}
+        </p>
+      )}
 
-      {/* Session controls */}
-      <div className="mt-4 flex items-center justify-center gap-2">
-        <Button
-          size="icon"
-          variant="outline"
-          className={cn(
-            'rounded-full border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-slate-100',
-            !micOn && 'border-red-500/50 text-red-400'
-          )}
-          onClick={() => setMicOn((v) => !v)}
-          aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}
+      {isLoadingToken && (
+        <div role="status" className="flex min-h-0 flex-1 items-center justify-center text-sm text-slate-400">
+          Verifying booking access…
+        </div>
+      )}
+      {!isLoadingToken && credentials && !tokenError && (
+        <LiveKitRoom
+          serverUrl={credentials.serverUrl}
+          token={credentials.token}
+          connect
+          audio
+          video
+          options={{ adaptiveStream: true, dynacast: true }}
+          className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden"
+          onError={(error) => setConnectionError(error.message)}
         >
-          {micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-        </Button>
+          <LiveKitConference
+            onConnectionStateChange={setConnectionState}
+            onDeviceError={setConnectionError}
+          />
+        </LiveKitRoom>
+      )}
+
+      <div className="mt-3 flex justify-center">
         <Button
-          size="icon"
-          variant="outline"
-          className={cn(
-            'rounded-full border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-slate-100',
-            !camOn && 'border-red-500/50 text-red-400'
-          )}
-          onClick={() => setCamOn((v) => !v)}
-          aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
+          className="rounded-full bg-red-600 text-white hover:bg-red-500"
+          size="sm"
+          asChild
         >
-          {camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
-        </Button>
-        <Button
-          size="icon"
-          variant="outline"
-          className="rounded-full border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-slate-100"
-          aria-label="Share screen (available once LiveKit is connected)"
-          disabled
-        >
-          <MonitorUp className="h-4 w-4" />
-        </Button>
-        <Button className="ml-2 rounded-full bg-red-600 text-white hover:bg-red-500" size="sm">
-          <PhoneOff className="mr-2 h-4 w-4" /> Leave
+          <Link href={leaveHref}>
+            <PhoneOff className="mr-2 h-4 w-4" /> Leave room
+          </Link>
         </Button>
       </div>
     </div>

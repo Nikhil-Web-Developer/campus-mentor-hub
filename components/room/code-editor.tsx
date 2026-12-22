@@ -1,6 +1,6 @@
 'use client';
 
-import { FileCode2, Lock, Play, Terminal } from 'lucide-react';
+import { FileCode2, Play, Terminal, Users } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import type { CodeFile } from '@/lib/types';
@@ -11,26 +11,29 @@ interface CodeEditorProps {
   files: CodeFile[];
   activeFileName: string;
   onSelectFile: (name: string) => void;
+  onCodeChange: (newContent: string) => void;
   language: string;
   onLanguageChange: (lang: string) => void;
   output: string[];
-  onRun: () => void;
+  isRunning: boolean;
+  onRun: () => void | Promise<void>;
 }
 
 export function CodeEditor({
   files,
   activeFileName,
   onSelectFile,
+  onCodeChange,
   language,
   onLanguageChange,
   output,
+  isRunning,
   onRun,
 }: CodeEditorProps) {
   const activeFile = files.find((f) => f.name === activeFileName) ?? files[0];
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <FileCode2 className="h-4 w-4 shrink-0 text-primary" />
@@ -47,7 +50,7 @@ export function CodeEditor({
             </SelectContent>
           </Select>
         </div>
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Select value={language} onValueChange={onLanguageChange}>
             <SelectTrigger className="h-8 w-28 text-xs sm:w-36">
               <SelectValue placeholder="Language" />
@@ -60,21 +63,25 @@ export function CodeEditor({
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" className="h-8" onClick={onRun}>
-            <Play className="mr-1.5 h-3.5 w-3.5" /> Run
+          <Button size="sm" className="h-8" onClick={onRun} disabled={isRunning}>
+            <Play className="mr-1.5 h-3.5 w-3.5" />
+            {isRunning ? 'Running...' : 'Run'}
           </Button>
+          <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-700/50 bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-300">
+            <Users className="h-3 w-3" /> Live Collaborative Sync
+          </div>
         </div>
       </div>
 
-      {/* Editor + output */}
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          <pre className="h-full overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
-            <code>{activeFile.content}</code>
-          </pre>
-          <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-md bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-400">
-            <Lock className="h-3 w-3" /> Read-only preview — Monaco + Yjs land with the backend
-          </div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <textarea
+            value={activeFile.content}
+            onChange={(e) => onCodeChange(e.target.value)}
+            spellCheck={false}
+            placeholder="// Start coding collaboratively..."
+            className="h-full w-full resize-none bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
+          />
         </div>
 
         <div className="h-40 shrink-0 border-t border-border bg-slate-950">
@@ -87,7 +94,12 @@ export function CodeEditor({
               <p className="text-slate-500">Run the file to see its output here.</p>
             ) : (
               output.map((line, i) => (
-                <div key={i} className={line.startsWith('✓') ? 'text-emerald-400' : 'text-slate-300'}>
+                <div
+                  key={i}
+                  className={`whitespace-pre-wrap break-words ${
+                    line.startsWith('✓') ? 'text-emerald-400' : 'text-slate-300'
+                  }`}
+                >
                   {line}
                 </div>
               ))

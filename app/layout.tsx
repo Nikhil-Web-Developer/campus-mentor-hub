@@ -1,4 +1,5 @@
 import './globals.css';
+import '@livekit/components-styles';
 import type { Metadata } from 'next';
 import { Inter, Sora } from 'next/font/google';
 import { ClerkProvider } from '@clerk/nextjs';

@@ -14,7 +14,7 @@ Office Hours is a responsive mentorship platform for students and industry mento
 
 The project uses Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, Clerk, and Supabase. Authenticated mentor workflows now include public profile fields, private application fields, draft saving, submission, approval/rejection status, and admin approval actions.
 
-Clerk and Supabase integrations are implemented for identity and mentor data. Session booking, chat, video, collaborative editing, code execution, payments, and notifications remain preview or demo features until their production integrations are completed.
+Clerk-JWT Supabase persistence is implemented for mentor data, session requests, and accepted-room messages, with RLS restricting access to assigned participants. Accepted sessions use LiveKit for 1-on-1 video, audio, and screen sharing. Mentor availability management and approval workflows, payments, and notifications still need additional production integration.
 
 ## 2. Technology Stack
 
@@ -148,23 +148,26 @@ The request and availability actions are still demo-state interactions until ses
 - 30-minute and 60-minute durations
 - Session topic and notes
 - Live price and booking summary
-- Confirmation state
+- Clerk-authenticated booking requests persisted in Supabase with participant-only RLS
 - Mentor-profile and dashboard navigation
 
-The booking interface is interactive, but confirmation is not yet persisted to Supabase.
+New requests are saved as pending sessions. Only the assigned student and mentor can view
+them, and only the assigned mentor can update their status.
 
-### 3.10 Mentorship Room Preview
+### 3.10 Mentorship Room
 
 - Resizable collaboration layout
-- Participant tiles
-- Camera and microphone controls
-- Chat preview
+- LiveKit video and audio for accepted booking participants
+- Camera, microphone, and screen-sharing controls
+- Persistent private chat with Supabase Realtime
 - File explorer
 - Language and file selectors
-- Read-only code preview
-- Simulated run output
+- Collaborative code editing
+- Code execution
 - Session notes tab
 - Responsive dark interface
+
+LiveKit requires `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` server environment variables.
 
 ### 3.11 Reusable Components
 
@@ -209,10 +212,10 @@ The booking interface is interactive, but confirmation is not yet persisted to S
 | Mentor applications | Implemented through Supabase |
 | Admin mentor decisions | Implemented through Supabase RPC |
 | Demo session, mentor, testimonial, and availability data | Local/static |
-| Booking records | Not persisted |
+| Booking records | Persisted in Supabase with participant RLS |
 | Availability records | Not persisted |
-| Private chat | Preview only |
-| Video conferencing | Preview only |
+| Private chat | Persisted for accepted sessions with participant RLS |
+| Video conferencing | LiveKit; requires server configuration |
 | Collaborative code editing | Preview only |
 | Code execution | Simulated |
 | Payments | Not implemented |
@@ -234,11 +237,10 @@ The project is configured with ESLint, TypeScript type-checking, and a Next.js p
 
 Recommended production milestones:
 
-1. Persist bookings, sessions, attendance, cancellations, and rescheduling.
+1. Persist sessions, attendance, cancellations, and rescheduling.
 2. Persist mentor availability and calculate it against user time zones.
 3. Replace demo dashboard metrics and sessions with database-backed records.
-4. Integrate LiveKit or another WebRTC provider for video and screen sharing.
-5. Add persisted private chat, presence, and read-state tracking.
+4. Add private-chat presence and read-state tracking.
 6. Integrate collaborative editing and secure sandboxed code execution.
 7. Add Stripe or another payment and payout provider.
 8. Add email, in-app, and calendar notifications.
@@ -263,7 +265,7 @@ Recommended production milestones:
 
 **Pending production integration:**
 
-- Persistent bookings and mentor availability
+- Persistent sessions and mentor availability
 - Real-time video, chat, and collaboration
 - Code execution
 - Payments and payouts
