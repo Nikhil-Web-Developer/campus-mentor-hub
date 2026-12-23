@@ -10,8 +10,31 @@ const RUNTIME_MAP: Record<string, { language: string; version: string; filename:
   SQL: { language: 'sqlite3', version: '3.36.0', filename: 'main.sql' },
 };
 
+const LANGUAGE_ALIASES: Record<string, keyof typeof RUNTIME_MAP> = {
+  typescript: 'TypeScript',
+  ts: 'TypeScript',
+  javascript: 'JavaScript',
+  js: 'JavaScript',
+  node: 'JavaScript',
+  python: 'Python',
+  py: 'Python',
+  java: 'Java',
+  go: 'Go',
+  golang: 'Go',
+  sql: 'SQL',
+  sqlite: 'SQL',
+  sqlite3: 'SQL',
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function resolveRuntime(language: string) {
+  const direct = RUNTIME_MAP[language];
+  if (direct) return direct;
+  const alias = LANGUAGE_ALIASES[language.trim().toLowerCase()];
+  return alias ? RUNTIME_MAP[alias] : null;
 }
 
 export async function POST(req: Request) {
@@ -31,7 +54,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'A language and source code are required.' }, { status: 400 });
   }
 
-  const runtime = RUNTIME_MAP[requestBody.language];
+  const runtime = resolveRuntime(requestBody.language);
   if (!runtime) {
     return NextResponse.json({ error: `Unsupported language: ${requestBody.language}` }, { status: 400 });
   }
@@ -67,6 +90,7 @@ export async function POST(req: Request) {
   const timeoutId = setTimeout(() => controller.abort(), 15_000);
   let runnerResponse: Response;
   try {
+    // Piston execute API: https://github.com/engineer-man/piston#execute-code
     runnerResponse = await fetch(runnerUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

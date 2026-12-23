@@ -1,28 +1,21 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { getSessionForParticipant } from '@/lib/supabase/session-access';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function getAuthorizedSession(sessionId: string) {
-  const { userId, getToken } = await auth();
+  const { userId } = await auth();
   if (!userId) {
     return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
 
-  const token = await getToken();
-  if (!token) {
-    return {
-      response: NextResponse.json({ error: 'A valid Clerk session token is required' }, { status: 401 }),
-    };
-  }
-
-  const supabase = createSupabaseServerClient(getToken);
-  const { data: session, error } = await supabase
-    .from('sessions')
-    .select('id,mentor_id,student_id,status')
-    .eq('id', sessionId)
-    .maybeSingle();
+  const { session, error } = await getSessionForParticipant(
+    sessionId,
+    userId,
+    'id,mentor_id,student_id,status'
+  );
 
   if (error) {
     console.error(`Could not verify room session access: ${error.message}`);
@@ -31,15 +24,11 @@ async function getAuthorizedSession(sessionId: string) {
     };
   }
 
-  if (
-    !session ||
-    session.status !== 'accepted' ||
-    (session.mentor_id !== userId && session.student_id !== userId)
-  ) {
+  if (!session || session.status !== 'accepted') {
     return { response: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
   }
 
-  return { userId, supabase };
+  return { userId, supabase: createSupabaseAdminClient() };
 }
 
 export async function GET(

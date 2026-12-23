@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { AccessToken } from 'livekit-server-sdk';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { getSessionForParticipant } from '@/lib/supabase/session-access';
 
 export async function POST(request: Request) {
-  const { userId, getToken } = await auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -24,27 +25,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid session ID is required' }, { status: 400 });
   }
 
-  const supabase = createSupabaseServerClient(getToken);
-  const { data: session, error: sessionError } = await supabase
-    .from('sessions')
-    .select('id,mentor_id,student_id,status')
-    .eq('id', sessionId)
-    .maybeSingle();
+  const { session, error: sessionError } = await getSessionForParticipant(
+    sessionId,
+    userId,
+    'id,mentor_id,student_id,status'
+  );
 
   if (sessionError) {
-    console.error('Could not verify LiveKit session access:', {
-      message: sessionError.message,
-      code: sessionError.code,
-      details: sessionError.details,
-    });
+    console.error('Could not verify LiveKit session access:', sessionError.message);
     return NextResponse.json({ error: 'Could not verify session access' }, { status: 500 });
   }
 
-  if (
-    !session ||
-    session.status !== 'accepted' ||
-    (session.mentor_id !== userId && session.student_id !== userId)
-  ) {
+  if (!session || session.status !== 'accepted') {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
 
@@ -61,6 +53,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Video service is not configured' }, { status: 503 });
   }
 
+  const supabase = createSupabaseAdminClient();
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('full_name')

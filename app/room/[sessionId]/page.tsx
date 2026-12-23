@@ -1,6 +1,7 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { RoomShell } from '@/components/room/room-shell';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { getSessionForParticipant } from '@/lib/supabase/session-access';
 import type { RoomMessage } from '@/components/room/chat-panel';
 
 interface RoomPageProps {
@@ -9,52 +10,22 @@ interface RoomPageProps {
 
 export default async function RoomPage({ params }: RoomPageProps) {
   const { sessionId } = await params;
-  const { userId, getToken } = await auth();
+  const { userId } = await auth();
   if (!userId) {
-    console.warn('[TEMP room access debug] Unauthenticated room request.', {
-      roomId: sessionId,
-      currentUserId: null,
-    });
     return <RoomUnavailable />;
   }
 
-  const supabase = createSupabaseServerClient(getToken);
-
-  const { data: session, error: sessionError } = await supabase
-    .from('sessions')
-    .select('id,mentor_id,student_id,starts_at,duration_min,topic,notes,status')
-    .eq('id', sessionId)
-    .maybeSingle();
-
-  const sessionRow = session
-    ? {
-        id: session.id,
-        mentor_id: session.mentor_id,
-        student_id: session.student_id,
-        status: session.status,
-      }
-    : null;
-  console.info('[TEMP room access debug] Session lookup.', {
-    roomId: sessionId,
-    currentUserId: userId,
-    supabaseError: sessionError
-      ? {
-          message: sessionError.message,
-          code: sessionError.code,
-          details: sessionError.details,
-        }
-      : null,
-    row: sessionRow,
-    participantMatch: Boolean(
-      session && (session.mentor_id === userId || session.student_id === userId)
-    ),
-  });
+  const { session, error: sessionError } = await getSessionForParticipant(
+    sessionId,
+    userId,
+    'id,mentor_id,student_id,starts_at,duration_min,topic,notes,status'
+  );
 
   if (sessionError) {
     throw new Error(`Could not load room session: ${sessionError.message}`);
   }
 
-  if (!session || (session.mentor_id !== userId && session.student_id !== userId)) {
+  if (!session) {
     return <RoomUnavailable />;
   }
 
@@ -67,6 +38,8 @@ export default async function RoomPage({ params }: RoomPageProps) {
       </main>
     );
   }
+
+  const supabase = createSupabaseAdminClient();
 
   const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
@@ -142,9 +115,10 @@ export default async function RoomPage({ params }: RoomPageProps) {
   }
 
   const initialMessages = (messages ?? []) as RoomMessage[];
-  const date = new Date(session.starts_at);
-  const startTime = Number.isNaN(date.getTime())
-    ? session.starts_at
+  const startsAt = session.starts_at ?? '';
+  const date = new Date(startsAt);
+  const startTime = !startsAt || Number.isNaN(date.getTime())
+    ? startsAt
     : date.toLocaleString([], {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -158,7 +132,7 @@ export default async function RoomPage({ params }: RoomPageProps) {
       otherUserName={otherUserName}
       mentorName={mentorName}
       mentorAvatarUrl={mentorAvatarUrl}
-      sessionTopic={session.topic}
+      sessionTopic={session.topic ?? 'Mentorship session'}
       startTime={startTime}
       leaveHref={leaveHref}
       initialMessages={initialMessages}
