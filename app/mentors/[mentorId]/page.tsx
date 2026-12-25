@@ -8,7 +8,6 @@ import {
   Globe2,
   GraduationCap,
   Languages,
-  MessageSquare,
   Star,
   Video,
 } from 'lucide-react';
@@ -198,9 +197,6 @@ export default async function MentorProfilePage(props: MentorProfileProps) {
                     <Link href={`/book/${mentor.id}`}>
                       <Calendar className="mr-2 h-4 w-4" /> Book a session
                     </Link>
-                  </Button>
-                  <Button variant="outline" className="mt-2 w-full bg-white">
-                    <MessageSquare className="mr-2 h-4 w-4" /> Send message
                   </Button>
                   {mentor.languages && mentor.languages.length > 0 && (
                     <>

@@ -8,6 +8,7 @@ import {
   type LoadMentorApplicationResult,
   type MentorApplicationActionResult,
 } from '@/app/dashboard/mentor/actions';
+import { submitMentorApplication } from '@/app/dashboard/mentor/submit';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -348,12 +349,17 @@ export function MentorApplicationSection() {
     setSaving(true);
     setFeedback(null);
     try {
-      const result = await saveMentorApplication(new FormData(form), mode);
-      setFeedback(result);
-      if (result.ok && mode === 'submit') {
-        const refreshed = await getMentorApplicationData();
-        setApplication(refreshed);
-        if (refreshed.ok) setValues(refreshed.values);
+      if (mode === 'submit') {
+        const result = await submitMentorApplication(new FormData(form));
+        setFeedback(result);
+        if (result.ok) {
+          const refreshed = await getMentorApplicationData();
+          setApplication(refreshed);
+          if (refreshed.ok) setValues(refreshed.values);
+        }
+      } else {
+        const result = await saveMentorApplication(new FormData(form));
+        setFeedback(result);
       }
     } catch (error) {
       setFeedback({

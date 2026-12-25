@@ -90,7 +90,7 @@ export function ChatPanel({
 
   useEffect(() => {
     let active = true;
-    let realtimeSubscribed = false;
+    let loadInFlight = false;
     let subscriptionStarted = false;
     let pollTimer: number | null = null;
     let tokenRefreshTimer: number | null = null;
@@ -100,7 +100,9 @@ export function ChatPanel({
     const startPolling = () => {
       if (pollTimer !== null) return;
       pollTimer = window.setInterval(() => {
-        if (!realtimeSubscribed) void loadMessages();
+        // Keep polling even when Realtime subscribes: Clerk JWT/RLS issues can
+        // produce a successful subscription without delivering row changes.
+        void loadMessages();
       }, 2000);
     };
     const stopPolling = () => {
@@ -110,6 +112,8 @@ export function ChatPanel({
     };
 
     const loadMessages = async () => {
+      if (loadInFlight) return;
+      loadInFlight = true;
       try {
         const res = await fetch(`/api/room/${sessionId}/messages`, {
           cache: 'no-store',
@@ -130,6 +134,8 @@ export function ChatPanel({
         if (active) {
           setLoadError(error instanceof Error ? error.message : 'Could not load room messages.');
         }
+      } finally {
+        loadInFlight = false;
       }
     };
 
@@ -185,13 +191,10 @@ export function ChatPanel({
           channel.subscribe((status, error) => {
             if (!active) return;
             if (status === 'SUBSCRIBED') {
-              realtimeSubscribed = true;
-              stopPolling();
               setRealtimeStatus('live');
               setRealtimeError(null);
               return;
             }
-            realtimeSubscribed = false;
             startPolling();
             if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
               const reason = error?.message ?? `Realtime subscription ${status.toLowerCase()}.`;
@@ -208,7 +211,6 @@ export function ChatPanel({
         const reason =
           error instanceof Error ? error.message : 'Could not authenticate the Realtime subscription.';
         console.error('Room messages Realtime setup failed:', reason);
-        realtimeSubscribed = false;
         setRealtimeStatus('failed');
         setRealtimeError(reason);
         startPolling();
@@ -236,7 +238,7 @@ export function ChatPanel({
     id: string
   ): Promise<{ message?: RoomMessage; error?: string }> {
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
     try {
       const res = await fetch(`/api/room/${sessionId}/messages`, {
         method: 'POST',
@@ -245,7 +247,14 @@ export function ChatPanel({
         signal: controller.signal,
         body: JSON.stringify({ id, body: text }),
       });
-      const json: { message?: RoomMessage; error?: string } = await res.json();
+      const responseText = await res.text();
+      let json: { message?: RoomMessage; error?: string } = {};
+      try {
+        json = JSON.parse(responseText) as { message?: RoomMessage; error?: string };
+      } catch {
+        if (!res.ok) return { error: responseText.trim() || `Message could not be sent (HTTP ${res.status})` };
+        return { error: 'The server returned an invalid response while sending the message.' };
+      }
       if (!res.ok) {
         return { error: json.error || `Message could not be sent (HTTP ${res.status})` };
       }
@@ -256,7 +265,9 @@ export function ChatPanel({
         error:
           error instanceof DOMException && error.name === 'AbortError'
             ? 'Sending timed out. Check whether the message arrived before retrying.'
-            : 'The message could not be sent. Please try again.',
+            : error instanceof Error
+              ? `Message request failed: ${error.message}`
+              : 'The message could not be sent. Please try again.',
       };
     } finally {
       window.clearTimeout(timeoutId);

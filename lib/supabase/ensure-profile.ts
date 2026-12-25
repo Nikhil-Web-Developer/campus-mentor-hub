@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { createSupabaseServerClient } from './server';
+import { auth } from '@clerk/nextjs/server';
+import { createSupabaseAdminClient } from './admin';
 
 interface EnsureProfileOptions {
   userId: string;
@@ -28,7 +29,7 @@ export function resolveFullName({
 }
 
 async function syncFullName(
-  supabase: ReturnType<typeof createSupabaseServerClient>,
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
   userId: string,
   fullName: string | null
 ) {
@@ -62,12 +63,12 @@ async function syncFullName(
 }
 
 async function ensureProfile(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
   userId: string,
   role: 'student' | 'mentor',
   fullName: string | null,
   avatarUrl: string
 ) {
-  const supabase = createSupabaseServerClient();
   const { data, error } = await supabase
     .from('profiles')
     .select('user_id, full_name')
@@ -108,8 +109,10 @@ async function ensureProfile(
   throw new Error(`Could not create the profiles row: ${insertError.message}`);
 }
 
-async function ensureMentorProfile(userId: string) {
-  const supabase = createSupabaseServerClient();
+async function ensureMentorProfile(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string
+) {
   const { data, error } = await supabase
     .from('mentor_profiles')
     .select('user_id')
@@ -148,10 +151,16 @@ export async function ensureUserProfile({
   primaryEmail,
   avatarUrl,
 }: EnsureProfileOptions) {
+  const { userId: authenticatedUserId } = await auth();
+  if (!authenticatedUserId || authenticatedUserId !== userId) {
+    throw new Error('Not authorized to sync this profile.');
+  }
+
+  const supabase = createSupabaseAdminClient();
   const resolvedFullName = resolveFullName({ fullName, firstName, lastName, primaryEmail });
-  await ensureProfile(userId, role, resolvedFullName, avatarUrl);
+  await ensureProfile(supabase, userId, role, resolvedFullName, avatarUrl);
 
   if (role === 'mentor') {
-    await ensureMentorProfile(userId);
+    await ensureMentorProfile(supabase, userId);
   }
 }

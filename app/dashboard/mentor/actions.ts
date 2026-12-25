@@ -1,11 +1,10 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { sendMentorApplicationAdminNotification } from '@/lib/email/mentor-application-notification';
+import { revalidatePath } from 'next/cache';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import {
   mentorApplicationDraftSchema,
-  mentorApplicationSubmitSchema,
 } from '@/lib/mentor-application-schema';
 import type {
   MentorApplicationFormValues,
@@ -27,6 +26,43 @@ export interface MentorApplicationActionResult {
   ok: boolean;
   message: string;
   errors?: string[];
+}
+
+export async function updateMentorBookingStatus(formData: FormData): Promise<void> {
+  const { userId, sessionClaims } = await auth();
+  if (!userId || sessionClaims?.metadata?.role !== 'mentor') {
+    throw new Error('You are not authorized to update booking requests.');
+  }
+
+  const sessionId = formData.get('sessionId');
+  const status = formData.get('status');
+  if (typeof sessionId !== 'string' || !sessionId.trim() || (status !== 'accepted' && status !== 'declined')) {
+    throw new Error('Invalid booking request update.');
+  }
+
+  const supabase = createSupabaseServiceRoleClient();
+  const { data: booking, error: lookupError } = await supabase
+    .from('sessions')
+    .select('id,status')
+    .eq('id', sessionId)
+    .eq('mentor_id', userId)
+    .maybeSingle();
+  if (lookupError) throw new Error(`Could not verify booking ownership: ${lookupError.message}`);
+  if (!booking) throw new Error('Booking request not found for this mentor.');
+  if (booking.status !== 'pending') throw new Error('Only pending booking requests can be updated.');
+
+  const { data: updated, error: updateError } = await supabase
+    .from('sessions')
+    .update({ status })
+    .eq('id', sessionId)
+    .eq('mentor_id', userId)
+    .eq('status', 'pending')
+    .select('id')
+    .maybeSingle();
+  if (updateError) throw new Error(`Could not update booking request: ${updateError.message}`);
+  if (!updated) throw new Error('Booking request changed before your update could be saved. Refresh and try again.');
+
+  revalidatePath('/dashboard/mentor');
 }
 
 async function getMentorUserId() {
@@ -91,7 +127,7 @@ export async function getMentorApplicationData(): Promise<LoadMentorApplicationR
   if (!userId) return { ok: false, error: authError ?? 'Not authorized.' };
 
   try {
-    const supabase = createSupabaseServerClient();
+    const supabase = createSupabaseServiceRoleClient();
     const [profileResult, applicationResult, availabilityResult, identityResult] = await Promise.all([
       supabase
         .from('mentor_profiles')
@@ -167,7 +203,7 @@ export async function getMentorApplicationData(): Promise<LoadMentorApplicationR
 }
 
 async function saveMentorAvailability(
-  supabase: ReturnType<typeof createSupabaseServerClient>,
+  supabase: ReturnType<typeof createSupabaseServiceRoleClient>,
   userId: string,
   availability: MentorAvailabilitySlot[]
 ) {
@@ -214,21 +250,18 @@ function formErrors(error: { issues: Array<{ path: PropertyKey[]; message: strin
 }
 
 export async function saveMentorApplication(
-  formData: FormData,
-  mode: 'draft' | 'submit'
+  formData: FormData
 ): Promise<MentorApplicationActionResult> {
   const { userId, error: authError } = await getMentorUserId();
   if (!userId) return { ok: false, message: authError ?? 'Not authorized.' };
 
   const rawValues = readFormValues(formData);
-  const parsed = mode === 'submit'
-    ? mentorApplicationSubmitSchema.safeParse(rawValues)
-    : mentorApplicationDraftSchema.safeParse(rawValues);
+  const parsed = mentorApplicationDraftSchema.safeParse(rawValues);
 
   if (!parsed.success) {
     return {
       ok: false,
-      message: mode === 'submit' ? 'Complete all required fields before submitting.' : 'Review the highlighted application values.',
+      message: 'Review the highlighted application values.',
       errors: formErrors(parsed.error),
     };
   }
@@ -257,24 +290,67 @@ export async function saveMentorApplication(
     education: values.education || null,
     work_email: values.work_email || null,
     why_mentor: values.why_mentor || null,
+    status: 'draft',
   };
 
   try {
-    const supabase = createSupabaseServerClient();
-    const { error: publicError } = await supabase
+    const adminSupabase = createSupabaseServiceRoleClient();
+    const publicValues = {
+      full_name: publicRow.full_name,
+      headline: publicRow.headline,
+      bio: publicRow.bio,
+      company: publicRow.company,
+      job_title: publicRow.job_title,
+      skills: publicRow.skills,
+      hourly_rate: publicRow.hourly_rate,
+      timezone: publicRow.timezone,
+      languages: publicRow.languages,
+    };
+    const { data: existingPublicRow, error: publicError } = await adminSupabase
       .from('mentor_profiles')
-      .upsert(publicRow, { onConflict: 'user_id' });
+      .update(publicValues)
+      .eq('user_id', userId)
+      .select('user_id')
+      .maybeSingle();
     if (publicError) throw new Error(`Could not save public application fields: ${publicError.message}`);
+    if (!existingPublicRow) {
+      const { error: insertPublicError } = await adminSupabase
+        .from('mentor_profiles')
+        // mentor_profiles only accepts review states; drafts must not write `draft` here.
+        .insert({ ...publicRow, status: 'pending' });
+      if (insertPublicError) throw new Error(`Could not save public application fields: ${insertPublicError.message}`);
+    }
 
-    const { error: privateError } = await supabase
+    const { data: existingPrivateRow, error: privateError } = await adminSupabase
       .from('mentor_applications')
-      .upsert(privateRow, { onConflict: 'user_id' });
+      .update({
+        full_name: privateRow.full_name,
+        availability: privateRow.availability,
+        linkedin_url: privateRow.linkedin_url,
+        github_url: privateRow.github_url,
+        portfolio_url: privateRow.portfolio_url,
+        years_experience: privateRow.years_experience,
+        education: privateRow.education,
+        work_email: privateRow.work_email,
+        why_mentor: privateRow.why_mentor,
+      })
+      .eq('user_id', userId)
+      .select('user_id')
+      .maybeSingle();
     if (privateError) {
       throw new Error(`Public fields were saved, but private application fields could not be saved: ${privateError.message}`);
     }
+    if (!existingPrivateRow) {
+      const { error: insertPrivateError } = await adminSupabase
+        .from('mentor_applications')
+        .insert(privateRow);
+      if (insertPrivateError) {
+        throw new Error(`Public fields were saved, but private application fields could not be saved: ${insertPrivateError.message}`);
+      }
+    }
 
     try {
-      await saveMentorAvailability(supabase, userId, values.availability);
+      await saveMentorAvailability(adminSupabase, userId, values.availability);
     } catch (availabilityError) {
       throw new Error(
         availabilityError instanceof Error
@@ -283,24 +359,7 @@ export async function saveMentorApplication(
       );
     }
 
-    if (mode === 'draft') {
-      return { ok: true, message: 'Your changes were saved without submitting them for review.' };
-    }
-
-    const { error: submitError } = await supabase.rpc('submit_mentor_application');
-    if (submitError) {
-      throw new Error(`Your application details were saved, but submission failed: ${submitError.message}`);
-    }
-    await sendMentorApplicationAdminNotification({
-      fullName: values.full_name,
-      company: values.company,
-      role: values.job_title,
-      skills: values.skills,
-      bio: values.bio,
-      yearsExperience: Number(values.years_experience),
-      availability: values.availability,
-    });
-    return { ok: true, message: 'Application submitted for review.' };
+    return { ok: true, message: 'Your changes were saved without submitting them for review.' };
   } catch (saveError) {
     const message = saveError instanceof Error ? saveError.message : 'Unexpected error saving application.';
     return { ok: false, message };

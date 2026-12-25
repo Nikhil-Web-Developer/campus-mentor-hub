@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useUser } from '@clerk/nextjs';
 import { ArrowLeft } from 'lucide-react';
 import { DashboardUser } from '@/components/dashboard-user';
-import { SampleDataNotice } from '@/components/sample-data-notice';
 
 interface DashboardShellProps {
   role: 'student' | 'mentor';
@@ -54,7 +53,6 @@ export function DashboardShell({
           {subtitle && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
         </section>
 
-        <SampleDataNotice className="mt-4" />
         <div className="mt-8 min-w-0">{children}</div>
       </div>
     </div>

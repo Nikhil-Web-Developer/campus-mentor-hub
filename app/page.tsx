@@ -152,7 +152,7 @@ export default async function LandingPage() {
                     {role === 'student' ? 'Student' : 'Mentor'}
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    Continue your mentorship journey.
+                    {role === 'student' ? 'Continue your learning journey' : 'Continue your mentoring journey'}
                   </span>
                 </div>
               </div>

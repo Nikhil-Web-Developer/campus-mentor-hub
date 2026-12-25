@@ -31,7 +31,7 @@ export interface Student {
   avatarUrl: string;
 }
 
-export type SessionStatus = 'upcoming' | 'completed' | 'requested' | 'cancelled';
+export type SessionStatus = 'upcoming' | 'accepted' | 'completed' | 'requested' | 'cancelled';
 
 export interface MentorshipSession {
   id: string;

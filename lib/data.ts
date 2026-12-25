@@ -1,9 +1,6 @@
 import type {
   Mentor,
-  MentorshipSession,
   Testimonial,
-  BookingRequest,
-  AvailabilitySlot,
 } from '@/lib/types';
 
 export const mentors: Mentor[] = [
@@ -141,105 +138,6 @@ export const mentors: Mentor[] = [
     languages: ['English', 'Korean'],
     isFeatured: false,
   },
-];
-
-export const upcomingSessions: MentorshipSession[] = [
-  {
-    id: 's-1',
-    mentorId: 'sarah-chen',
-    studentId: 'me',
-    mentorName: 'Sarah Chen',
-    studentName: 'Alex Rivera',
-    topic: 'Mock interview: graphs & dynamic programming',
-    date: 'Thu, Dec 12',
-    time: '4:00 PM',
-    durationMinutes: 60,
-    status: 'upcoming',
-  },
-  {
-    id: 's-2',
-    mentorId: 'marcus-johnson',
-    studentId: 'me',
-    mentorName: 'Marcus Johnson',
-    studentName: 'Alex Rivera',
-    topic: 'PM resume review for summer internships',
-    date: 'Mon, Dec 16',
-    time: '11:30 AM',
-    durationMinutes: 45,
-    status: 'upcoming',
-  },
-  {
-    id: 's-3',
-    mentorId: 'priya-sharma',
-    studentId: 'me',
-    mentorName: 'Priya Sharma',
-    studentName: 'Alex Rivera',
-    topic: 'Planning my ML research project',
-    date: 'Wed, Dec 18',
-    time: '9:00 AM',
-    durationMinutes: 30,
-    status: 'upcoming',
-  },
-];
-
-export const pastSessions: MentorshipSession[] = [
-  {
-    id: 's-4',
-    mentorId: 'david-okkafor',
-    studentId: 'me',
-    mentorName: 'David Okafor',
-    studentName: 'Alex Rivera',
-    topic: 'System design: URL shortener deep-dive',
-    date: 'Nov 22',
-    time: '2:00 PM',
-    durationMinutes: 60,
-    status: 'completed',
-  },
-  {
-    id: 's-5',
-    mentorId: 'emily-rodriguez',
-    studentId: 'me',
-    mentorName: 'Emily Rodriguez',
-    studentName: 'Alex Rivera',
-    topic: 'Portfolio case study #2 critique',
-    date: 'Nov 8',
-    time: '5:00 PM',
-    durationMinutes: 45,
-    status: 'completed',
-  },
-];
-
-export const bookingRequests: BookingRequest[] = [
-  {
-    id: 'br-1',
-    studentName: 'Alex Rivera',
-    studentEmail: 'alex.rivera@stateu.edu',
-    topic: 'Backend interview prep',
-    message: 'I have a Stripe final round in two weeks and would love to run through system design questions.',
-    requestedDate: 'Dec 14, 2025',
-    requestedTime: '3:00 PM',
-    durationMinutes: 60,
-  },
-  {
-    id: 'br-2',
-    studentName: 'Jordan Miles',
-    studentEmail: 'jordan.m@tech.edu',
-    topic: 'First Go project review',
-    message: 'I built a REST API in Go following your last session\u2019s advice. Could you review the structure?',
-    requestedDate: 'Dec 15, 2025',
-    requestedTime: '10:00 AM',
-    durationMinutes: 30,
-  },
-];
-
-export const mentorAvailability: AvailabilitySlot[] = [
-  { day: 'Monday', slots: [] },
-  { day: 'Tuesday', slots: ['4:00 PM', '5:00 PM', '6:00 PM'] },
-  { day: 'Wednesday', slots: ['9:00 AM', '10:00 AM'] },
-  { day: 'Thursday', slots: ['3:00 PM', '4:00 PM', '7:00 PM'] },
-  { day: 'Friday', slots: ['2:00 PM'] },
-  { day: 'Saturday', slots: ['10:00 AM', '11:00 AM'] },
-  { day: 'Sunday', slots: [] },
 ];
 
 export const testimonials: Testimonial[] = [

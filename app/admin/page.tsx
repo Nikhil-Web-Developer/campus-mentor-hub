@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { AdminMentorReview, type MentorReviewEntry } from '@/components/admin-mentor-review';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 
 type Row = Record<string, unknown>;
 
@@ -63,35 +63,33 @@ export default async function AdminPage() {
   let loadError: string | null = null;
 
   try {
-    const supabase = createSupabaseServerClient();
-    const { data: mentorRows, error: mentorError } = await supabase
-      .from('mentor_profiles')
-      .select('user_id,status,full_name,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
+    // Clerk authorization above is required before using this RLS-bypassing client.
+    const supabase = createSupabaseServiceRoleClient();
+    const { data: applicationRows, error: applicationError } = await supabase
+      .from('mentor_applications')
+      .select('user_id,status,full_name,availability,linkedin_url,github_url,portfolio_url,years_experience,education,work_email,why_mentor,submitted_at')
       .eq('status', 'pending');
 
-    if (mentorError) throw new Error(`Could not load pending mentors: ${mentorError.message}`);
+    if (applicationError) throw new Error(`Could not load pending applications: ${applicationError.message}`);
 
-    const rows = (mentorRows ?? []) as Row[];
+    const rows = (applicationRows ?? []) as Row[];
     const userIds = rows
       .map((row) => text(row, 'user_id'))
       .filter((id): id is string => Boolean(id));
 
     if (userIds.length > 0) {
-      const [applicationResult, profileResult] = await Promise.all([
+      const [mentorResult, profileResult] = await Promise.all([
         supabase
-          .from('mentor_applications')
-          .select('user_id,full_name,availability,linkedin_url,github_url,portfolio_url,years_experience,education,work_email,why_mentor,submitted_at')
-          .in('user_id', userIds)
-          .not('submitted_at', 'is', null),
+          .from('mentor_profiles')
+          .select('user_id,full_name,headline,bio,company,job_title,skills,hourly_rate,timezone,languages')
+          .in('user_id', userIds),
         supabase
           .from('profiles')
           .select('user_id,full_name,username')
           .in('user_id', userIds),
       ]);
 
-      if (applicationResult.error) {
-        throw new Error(`Could not load private applications: ${applicationResult.error.message}`);
-      }
+      if (mentorResult.error) throw new Error(`Could not load mentor profiles: ${mentorResult.error.message}`);
 
       let profileRows = profileResult.data as Row[] | null;
       let profileError = profileResult.error;
@@ -110,32 +108,31 @@ export default async function AdminPage() {
           .map((profile) => [text(profile, 'user_id'), profile] as const)
           .filter((entry): entry is readonly [string, Row] => Boolean(entry[0]))
       );
-      const applicationById = new Map(
-        ((applicationResult.data ?? []) as Row[])
-          .map((application) => [text(application, 'user_id'), application] as const)
+      const mentorById = new Map(
+        ((mentorResult.data ?? []) as Row[])
+          .map((mentor) => [text(mentor, 'user_id'), mentor] as const)
           .filter((entry): entry is readonly [string, Row] => Boolean(entry[0]))
       );
 
-      applications = rows.flatMap((mentor): MentorReviewEntry[] => {
-        const targetUser = text(mentor, 'user_id');
+      applications = rows.flatMap((application): MentorReviewEntry[] => {
+        const targetUser = text(application, 'user_id');
         if (!targetUser) return [];
-        const application = applicationById.get(targetUser);
-        const submittedAt = application ? text(application, 'submitted_at') : null;
-        if (!application || !submittedAt) return [];
+        const submittedAt = text(application, 'submitted_at');
+        const mentor = mentorById.get(targetUser);
         const profile = profileById.get(targetUser);
 
         return [{
           userId: targetUser,
-          name: text(application, 'full_name') ?? text(mentor, 'full_name') ?? (profile ? text(profile, 'full_name') : null) ?? (profile ? text(profile, 'username') : null) ?? 'Mentor',
+          name: text(application, 'full_name') ?? (mentor ? text(mentor, 'full_name') : null) ?? (profile ? text(profile, 'full_name') : null) ?? (profile ? text(profile, 'username') : null) ?? 'Mentor',
           username: profile ? text(profile, 'username') : null,
-          headline: text(mentor, 'headline'),
-          bio: text(mentor, 'bio'),
-          company: text(mentor, 'company'),
-          jobTitle: text(mentor, 'job_title'),
-          skills: stringList(mentor.skills),
-          hourlyRate: number(mentor, 'hourly_rate'),
-          timezone: text(mentor, 'timezone'),
-          languages: stringList(mentor.languages),
+          headline: mentor ? text(mentor, 'headline') : null,
+          bio: mentor ? text(mentor, 'bio') : null,
+          company: mentor ? text(mentor, 'company') : null,
+          jobTitle: mentor ? text(mentor, 'job_title') : null,
+          skills: mentor ? stringList(mentor.skills) : [],
+          hourlyRate: mentor ? number(mentor, 'hourly_rate') : null,
+          timezone: mentor ? text(mentor, 'timezone') : null,
+          languages: mentor ? stringList(mentor.languages) : [],
           linkedinUrl: text(application, 'linkedin_url'),
           githubUrl: text(application, 'github_url'),
           portfolioUrl: text(application, 'portfolio_url'),

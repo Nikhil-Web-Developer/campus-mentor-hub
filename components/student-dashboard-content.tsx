@@ -11,22 +11,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent } from '@/components/ui/card';
-import { pastSessions, upcomingSessions } from '@/lib/data';
-import type { Mentor } from '@/lib/types';
-
-const activity = [
-  { id: 'a1', text: 'Session with David Okafor completed — "System design: URL shortener"', date: 'Nov 22' },
-  { id: 'a2', text: 'Received feedback on portfolio case study from Emily Rodriguez', date: 'Nov 8' },
-  { id: 'a3', text: 'Booked mock interview with Sarah Chen', date: 'Nov 30' },
-  { id: 'a4', text: 'Joined Office Hours and completed your profile', date: 'Oct 12' },
-];
+import type { Mentor, MentorshipSession } from '@/lib/types';
 
 interface StudentDashboardContentProps {
   mentors: Mentor[];
   mentorError: string | null;
+  sessions: MentorshipSession[];
+  sessionError: string | null;
 }
 
-export function StudentDashboardContent({ mentors, mentorError }: StudentDashboardContentProps) {
+export function StudentDashboardContent({ mentors, mentorError, sessions, sessionError }: StudentDashboardContentProps) {
   const [query, setQuery] = useState('');
   const [skill, setSkill] = useState('All');
 
@@ -47,6 +41,11 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
       return matchesQuery && matchesSkill;
     });
   }, [mentors, query, skill]);
+  const upcomingSessions = sessions.filter((session) => session.status === 'upcoming');
+  const pendingSessions = sessions.filter((session) => session.status === 'requested');
+  const completedSessions = sessions.filter((session) => session.status === 'completed');
+  const pastSessions = sessions.filter((session) => session.status === 'completed' || session.status === 'accepted');
+  const mentorsWorkedWith = new Set(completedSessions.map((session) => session.mentorId)).size;
 
   return (
     <DashboardShell
@@ -65,17 +64,26 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
         {/* Main column */}
         <div className="min-w-0 space-y-8">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <StatCard label="Upcoming sessions" value="3" icon={CalendarDays} />
-            <StatCard label="Sessions completed" value="12" delta="+2 this month" icon={BookOpen} />
-            <StatCard label="Mentors worked with" value="5" icon={Users} />
+            <StatCard label="Upcoming sessions" value={sessionError ? '—' : String(upcomingSessions.length)} icon={CalendarDays} />
+            <StatCard label="Sessions completed" value={sessionError ? '—' : String(completedSessions.length)} icon={BookOpen} />
+            <StatCard label="Mentors worked with" value={sessionError ? '—' : String(mentorsWorkedWith)} icon={Users} />
           </div>
+
+          {sessionError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">Sessions could not be loaded. {sessionError}</p>}
 
           <section id="upcoming" className="space-y-4">
             <h2 className="font-display text-xl font-semibold text-foreground">Upcoming sessions</h2>
             <div className="space-y-3">
-              {upcomingSessions.map((s) => (
+              {!sessionError && upcomingSessions.length === 0 ? <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No upcoming sessions</p> : upcomingSessions.map((s) => (
                 <SessionCard key={s.id} session={s} />
               ))}
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="font-display text-xl font-semibold text-foreground">Booking requests</h2>
+            <div className="space-y-3">
+              {!sessionError && pendingSessions.length === 0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No pending booking requests</p> : pendingSessions.map((s) => <SessionCard key={s.id} session={s} />)}
             </div>
           </section>
 
@@ -149,11 +157,7 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
                 )}
               </TabsContent>
               <TabsContent value="saved" className="mt-4">
-                <div className="grid gap-5 sm:grid-cols-2">
-                  {mentors.slice(0, 2).map((m) => (
-                    <MentorCard key={m.id} mentor={m} />
-                  ))}
-                </div>
+                <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No saved mentors yet</p>
               </TabsContent>
             </Tabs>
           </section>
@@ -161,7 +165,7 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
           <section className="space-y-4">
             <h2 className="font-display text-xl font-semibold text-foreground">Recent sessions</h2>
             <div className="space-y-3">
-              {pastSessions.map((s) => (
+              {!sessionError && pastSessions.length === 0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No completed sessions yet</p> : pastSessions.map((s) => (
                 <SessionCard key={s.id} session={s} />
               ))}
             </div>
@@ -170,7 +174,7 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
 
         {/* Sidebar */}
         <aside className="min-w-0 space-y-5">
-          <Card>
+          {upcomingSessions[0] ? <Card>
             <CardContent className="p-5">
               <h3 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
                 <Clock className="h-4 w-4 text-primary" /> Next session
@@ -191,24 +195,7 @@ export function StudentDashboardContent({ mentors, mentorError }: StudentDashboa
                 <Link href={`/room/${upcomingSessions[0].id}`}>Enter mentorship room</Link>
               </Button>
             </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5">
-              <h3 className="font-display text-base font-semibold text-foreground">Activity</h3>
-              <ul className="mt-4 space-y-4">
-                {activity.map((a) => (
-                  <li key={a.id} className="flex gap-3 text-sm">
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent/60" />
-                    <div>
-                      <p className="leading-relaxed text-foreground">{a.text}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{a.date}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+          </Card> : <Card><CardContent className="p-5"><h3 className="flex items-center gap-2 font-display text-base font-semibold text-foreground"><Clock className="h-4 w-4 text-primary" /> Next session</h3><p className="mt-3 text-sm text-muted-foreground">{sessionError ? 'Session details are unavailable.' : 'No upcoming sessions'}</p></CardContent></Card>}
         </aside>
       </div>
     </DashboardShell>

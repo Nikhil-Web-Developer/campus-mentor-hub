@@ -11,6 +11,7 @@ interface SessionCardProps {
 
 const statusStyles: Record<string, string> = {
   upcoming: 'bg-primary/10 text-primary',
+  accepted: 'bg-muted text-muted-foreground',
   completed: 'bg-muted text-muted-foreground',
   requested: 'bg-warning/15 text-warning-foreground',
   cancelled: 'bg-destructive/10 text-destructive',
@@ -47,7 +48,7 @@ export function SessionCard({ session }: SessionCardProps) {
           </Button>
         ) : (
           <Button size="sm" variant="outline" className="shrink-0" disabled>
-            {session.status === 'completed' ? 'Completed' : session.status === 'requested' ? 'Awaiting reply' : 'Cancelled'}
+            {session.status === 'completed' ? 'Completed' : session.status === 'requested' ? 'Awaiting reply' : session.status === 'accepted' ? 'Session ended' : 'Cancelled'}
           </Button>
         )}
       </CardContent>

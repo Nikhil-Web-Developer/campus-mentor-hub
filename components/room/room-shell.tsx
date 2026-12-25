@@ -1,22 +1,26 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { useSupabaseClient } from '@/lib/supabase/client';
+import { useAuth } from '@clerk/nextjs';
 import { VideoPanel } from '@/components/room/video-panel';
 import { ChatPanel, type RoomMessage } from '@/components/room/chat-panel';
 import { CodeEditor } from '@/components/room/code-editor';
 import { FileExplorer } from '@/components/room/file-explorer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import type { CodeFile } from '@/lib/types';
 
-const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'Java', 'Go', 'SQL'] as const;
+const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'] as const;
 type RoomLanguage = (typeof LANGUAGES)[number];
 const LANGUAGE_SET = new Set<string>(LANGUAGES);
+type SyncState = 'connecting' | 'synced' | 'saving' | 'error';
 
 const LANGUAGE_EXTENSIONS: Record<RoomLanguage, string> = {
   TypeScript: 'ts',
   JavaScript: 'js',
   Python: 'py',
+  'C++': 'cpp',
   Java: 'java',
   Go: 'go',
   SQL: 'sql',
@@ -42,6 +46,34 @@ function isRoomLanguage(value: string): value is RoomLanguage {
   return LANGUAGE_SET.has(value);
 }
 
+function parseWorkspace(value: unknown): {
+  files: CodeFile[];
+  activeFileName: string;
+  language: RoomLanguage;
+  notes: string;
+  updatedAt: string | null;
+} | null {
+  if (!isRecord(value)) return null;
+  const rawFiles = value.files;
+  if (!Array.isArray(rawFiles) || rawFiles.length < 1 || !rawFiles.every((file) =>
+    isRecord(file) && typeof file.name === 'string' && typeof file.content === 'string' &&
+    typeof file.language === 'string' && isRoomLanguage(file.language)
+  )) return null;
+  const files = rawFiles as CodeFile[];
+  const activeFileName = value.active_file_name;
+  const language = value.language;
+  const notes = value.session_notes;
+  if (typeof activeFileName !== 'string' || !files.some((file) => file.name === activeFileName) ||
+      typeof language !== 'string' || !isRoomLanguage(language) || typeof notes !== 'string') return null;
+  return {
+    files,
+    activeFileName,
+    language,
+    notes,
+    updatedAt: typeof value.updated_at === 'string' ? value.updated_at : null,
+  };
+}
+
 function getLanguageForFile(fileName: string): RoomLanguage | undefined {
   const extension = fileName.split('.').pop()?.toLowerCase();
   return extension ? EXTENSION_LANGUAGES[extension] : undefined;
@@ -50,6 +82,16 @@ function getLanguageForFile(fileName: string): RoomLanguage | undefined {
 function fileNameForLanguage(fileName: string, language: RoomLanguage): string {
   const baseName = fileName.replace(/\.[^.]+$/, '');
   return `${baseName}.${LANGUAGE_EXTENSIONS[language]}`;
+}
+
+function starterComment(language: RoomLanguage): string {
+  if (language === 'Python') return '# Start coding collaboratively here...\n';
+  if (language === 'Java') return 'public class Main {\n  public static void main(String[] args) {\n    System.out.println("Hello World");\n  }\n}\n';
+  if (language === 'SQL') return 'SELECT "Hello World";\n';
+  if (language === 'Go') return 'package main\n\nimport "fmt"\n\nfunc main() {\n  fmt.Println("Hello World")\n}\n';
+  if (language === 'C++') return '#include <iostream>\n\nint main() {\n  std::cout << "Hello World" << std::endl;\n  return 0;\n}\n';
+  if (language === 'TypeScript') return 'console.log("Hello World");\n';
+  return 'console.log("Hello World");\n';
 }
 
 interface RoomShellProps {
@@ -63,6 +105,7 @@ interface RoomShellProps {
   startTime: string;
   leaveHref: string;
   initialMessages: RoomMessage[];
+  executionProvider: string;
 }
 
 export function RoomShell({
@@ -76,16 +119,25 @@ export function RoomShell({
   startTime,
   leaveHref,
   initialMessages,
+  executionProvider,
 }: RoomShellProps) {
-  const supabase = useSupabaseClient();
+  const { isLoaded, isSignedIn } = useAuth();
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
   const [files, setFiles] = useState<CodeFile[]>(sampleFiles);
   const [activeFileName, setActiveFileName] = useState(sampleFiles[0].name);
   const [language, setLanguage] = useState<RoomLanguage>('TypeScript');
+  const [notes, setNotes] = useState('');
+  const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
+  const [syncState, setSyncState] = useState<SyncState>('connecting');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [workspaceRetryVersion, setWorkspaceRetryVersion] = useState(0);
+  const [saveQueueVersion, setSaveQueueVersion] = useState(0);
   const [output, setOutput] = useState<string[]>([]);
   const [isRunning, setIsRunning] = useState(false);
-  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const channelReadyRef = useRef(false);
+  const lastUpdatedAtRef = useRef<string | null>(null);
+  const lastSavedSnapshotRef = useRef('');
+  const saveControllerRef = useRef<AbortController | null>(null);
+  const saveQueuedRef = useRef(false);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 1023px)');
@@ -97,101 +149,154 @@ export function RoomShell({
 
   useEffect(() => {
     let active = true;
-    channelReadyRef.current = false;
-    const channel = supabase.channel(`code-${sessionId}`, {
-      config: { broadcast: { self: false } },
-    });
+    let inFlight = false;
+    let firstLoad = true;
+    let pollTimer: number | null = null;
+    let requestController: AbortController | null = null;
 
-    channel
-      .on('broadcast', { event: 'code-update' }, ({ payload }) => {
-        if (
-          !isRecord(payload) ||
-          typeof payload.fileName !== 'string' ||
-          typeof payload.content !== 'string'
-        ) {
-          console.warn('Ignoring malformed collaborative code update.');
-          return;
-        }
-        const fileName = payload.fileName;
-        const content = payload.content;
-        setFiles((prev) =>
-          prev.map((file) => (file.name === fileName ? { ...file, content } : file))
-        );
-      })
-      .on('broadcast', { event: 'lang-update' }, ({ payload }) => {
-        if (
-          !isRecord(payload) ||
-          typeof payload.language !== 'string' ||
-          !isRoomLanguage(payload.language)
-        ) {
-          console.warn('Ignoring malformed collaborative language update.');
-          return;
-        }
-        const language = payload.language;
-        setLanguage(language);
-        const previousFileName = payload.previousFileName;
-        const fileName = payload.fileName;
-        if (typeof previousFileName === 'string' && typeof fileName === 'string') {
-          setFiles((prev) =>
-            prev.map((file) =>
-              file.name === previousFileName
-                ? { ...file, name: fileName, language }
-                : file
-            )
-          );
-          setActiveFileName(fileName);
-        }
-      })
-      .on('broadcast', { event: 'output-update' }, ({ payload }) => {
-        if (
-          !isRecord(payload) ||
-          !Array.isArray(payload.lines) ||
-          !payload.lines.every((line) => typeof line === 'string')
-        ) {
-          console.warn('Ignoring malformed collaborative output update.');
-          return;
-        }
-        setOutput(payload.lines.filter((line): line is string => typeof line === 'string'));
-      })
-      .subscribe((status, error) => {
-        if (!active || channelRef.current !== channel) return;
-        channelReadyRef.current = status === 'SUBSCRIBED';
-        if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && error) {
-          console.warn('Collaborative room channel failed:', error.message);
-        }
-      });
+    const scheduleNextRead = (delay: number) => {
+      if (!active) return;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        void readWorkspace();
+      }, delay);
+    };
 
-    channelRef.current = channel;
+    const readWorkspace = async () => {
+      if (!active || !isLoaded || !isSignedIn || inFlight) return;
+      if (!isSignedIn) {
+        setSyncState('error');
+        setSyncError('Sign in to load the shared room workspace.');
+        return;
+      }
+      inFlight = true;
+      const controller = new AbortController();
+      requestController = controller;
+      // Leave time for server auth + one timed session retry + workspace lookup.
+      const timeoutId = window.setTimeout(() => controller.abort(), 75_000);
+      try {
+        const response = await fetch(`/api/room/${sessionId}/workspace`, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (!active) return;
+        const result = await response.json() as { workspace?: unknown; error?: string };
+        if (!response.ok) {
+          const code = (result as { code?: string }).code;
+          throw new Error(response.status === 401
+            ? 'Clerk authentication is not ready for workspace access. Retry after the session finishes refreshing.'
+            : `${result.error || `Workspace load failed (HTTP ${response.status}).`}${code ? ` [${code}]` : ''}`);
+        }
+        const workspace = parseWorkspace(result.workspace);
+        if (!workspace) throw new Error('The server returned invalid room workspace data.');
+
+        const isNewer = workspace.updatedAt && (!lastUpdatedAtRef.current || workspace.updatedAt > lastUpdatedAtRef.current);
+        if (firstLoad || isNewer) {
+          setFiles(workspace.files);
+          setActiveFileName(workspace.activeFileName);
+          setLanguage(workspace.language);
+          setNotes(workspace.notes);
+          lastUpdatedAtRef.current = workspace.updatedAt;
+          lastSavedSnapshotRef.current = JSON.stringify({ files: workspace.files, activeFileName: workspace.activeFileName, language: workspace.language, notes: workspace.notes });
+        }
+        firstLoad = false;
+        setWorkspaceLoaded(true);
+        setSyncState('synced');
+        setSyncError(null);
+        scheduleNextRead(1500);
+      } catch (error) {
+        if (active) {
+          setSyncState('error');
+          setSyncError(error instanceof DOMException && error.name === 'AbortError'
+            ? 'Workspace request timed out. Use Retry to try again.'
+            : error instanceof Error ? error.message : 'Could not load shared workspace.');
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        inFlight = false;
+        if (requestController === controller) requestController = null;
+      }
+    };
+
+    if (!isLoaded) setSyncState('connecting');
+    else if (!isSignedIn) {
+      setSyncState('error');
+      setSyncError('Sign in to load the shared room workspace.');
+    } else void readWorkspace();
     return () => {
       active = false;
-      if (channelRef.current === channel) {
-        channelReadyRef.current = false;
-        channelRef.current = null;
-      }
-      void supabase.removeChannel(channel).catch((error: unknown) => {
-        console.warn(
-          'Could not clean up the collaborative room channel:',
-          error instanceof Error ? error.message : 'Unknown cleanup error.'
-        );
-      });
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      requestController?.abort();
+      saveControllerRef.current?.abort();
     };
-  }, [sessionId, supabase]);
+  }, [isLoaded, isSignedIn, sessionId, workspaceRetryVersion]);
 
-  function sendBroadcast(event: string, payload: Record<string, unknown>) {
-    const channel = channelRef.current;
-    if (!channel || !channelReadyRef.current) return;
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !workspaceLoaded) return;
+    const workspace = { files, activeFileName, language, notes };
+    const snapshot = JSON.stringify(workspace);
+    if (snapshot === lastSavedSnapshotRef.current) return;
 
-    void channel
-      .send({ type: 'broadcast', event, payload })
-      .then((status) => {
-        if (status !== 'ok') console.warn(`Collaborative ${event} broadcast was ${status}.`);
-      })
-      .catch((error: unknown) => {
-        console.warn(
-          `Could not send collaborative ${event} update:`,
-          error instanceof Error ? error.message : 'Unknown broadcast error.'
-        );
-      });
+    const timer = window.setTimeout(async () => {
+      if (saveControllerRef.current) {
+        saveQueuedRef.current = true;
+        return;
+      }
+      const controller = new AbortController();
+      saveControllerRef.current = controller;
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 75_000);
+      setSyncState('saving');
+      try {
+        const response = await fetch(`/api/room/${sessionId}/workspace`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          signal: controller.signal,
+          body: JSON.stringify(workspace),
+        });
+        const result = await response.json() as { workspace?: unknown; error?: string; code?: string };
+        if (!response.ok) {
+          throw new Error(response.status === 401
+            ? 'Clerk authentication is not ready for workspace access. Use Retry after the session finishes refreshing.'
+            : `${result.error || `Workspace save failed (HTTP ${response.status}).`}${result.code ? ` [${result.code}]` : ''}`);
+        }
+        const saved = parseWorkspace(result.workspace);
+        if (!saved) throw new Error('The server returned invalid saved workspace data.');
+        lastUpdatedAtRef.current = saved.updatedAt;
+        lastSavedSnapshotRef.current = snapshot;
+        setSyncState('synced');
+        setSyncError(null);
+      } catch (error) {
+        if (!controller.signal.aborted || timedOut) {
+          setSyncState('error');
+          setSyncError(error instanceof DOMException && error.name === 'AbortError'
+            ? 'Workspace save timed out. Use Retry to try again.'
+            : error instanceof Error ? error.message : 'Could not save shared workspace.');
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (saveControllerRef.current === controller) {
+          saveControllerRef.current = null;
+          if (saveQueuedRef.current) {
+            saveQueuedRef.current = false;
+            setSaveQueueVersion((version) => version + 1);
+          }
+        }
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [activeFileName, files, isLoaded, isSignedIn, language, notes, sessionId, workspaceLoaded, workspaceRetryVersion, saveQueueVersion]);
+
+  function retryWorkspaceSync() {
+    setSyncError(null);
+    setSyncState('connecting');
+    setWorkspaceRetryVersion((version) => version + 1);
   }
 
   function handleCodeChange(newContent: string) {
@@ -200,7 +305,6 @@ export function RoomShell({
         f.name === activeFileName ? { ...f, content: newContent } : f
       )
     );
-    sendBroadcast('code-update', { fileName: activeFileName, content: newContent });
   }
 
   function handleSelectFile(fileName: string) {
@@ -212,11 +316,6 @@ export function RoomShell({
     setFiles((prev) =>
       prev.map((file) => (file.name === fileName ? { ...file, language: fileLanguage } : file))
     );
-    sendBroadcast('lang-update', {
-      language: fileLanguage,
-      previousFileName: fileName,
-      fileName,
-    });
   }
 
   function handleLanguageChange(newLang: string) {
@@ -228,15 +327,17 @@ export function RoomShell({
     setFiles((prev) =>
       prev.map((file) =>
         file.name === activeFileName
-          ? { ...file, name: nextFileName, language: nextLanguage }
+          ? {
+              ...file,
+              name: nextFileName,
+              language: nextLanguage,
+              content: file.content === '// Start coding collaboratively here...\n' || file.content === '# Start coding collaboratively here...\n'
+                ? starterComment(nextLanguage)
+                : file.content,
+            }
           : file
       )
     );
-    sendBroadcast('lang-update', {
-      language: nextLanguage,
-      previousFileName: activeFileName,
-      fileName: nextFileName,
-    });
   }
 
   async function runCode() {
@@ -256,29 +357,34 @@ export function RoomShell({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({ language, code: active.content }),
+        body: JSON.stringify({ sessionId, language, code: active.content }),
       });
-      const data: { lines?: unknown; error?: unknown } = await res.json();
+      const responseText = await res.text();
+      let data: { lines?: unknown; stdout?: unknown; stderr?: unknown; status?: unknown; error?: unknown } = {};
+      try {
+        data = JSON.parse(responseText) as typeof data;
+      } catch {
+        throw new Error(responseText.trim() || `Execution service returned HTTP ${res.status} with an invalid response.`);
+      }
       const returnedLines = Array.isArray(data.lines)
         ? data.lines.filter((line): line is string => typeof line === 'string')
-        : [];
-      const hasValidLines =
-        Array.isArray(data.lines) && returnedLines.length === data.lines.length;
-      const resultLines = res.ok && hasValidLines
-        ? returnedLines
         : [
-            typeof data.error === 'string'
-              ? data.error
-              : 'The code execution service returned an invalid response.',
+            ...(typeof data.stdout === 'string' && data.stdout ? data.stdout.trimEnd().split('\n') : []),
+            ...(typeof data.stderr === 'string' && data.stderr ? data.stderr.trimEnd().split('\n').map((line) => `Error: ${line}`) : []),
           ];
+      const hasValidOutput = Array.isArray(data.lines) || typeof data.stdout === 'string' || typeof data.stderr === 'string';
+      const resultLines = res.ok && hasValidOutput
+        ? returnedLines.length > 0 ? returnedLines : ['Executed with no output.']
+        : [typeof data.error === 'string' ? data.error : 'The code execution service returned an invalid response.'];
 
       setOutput(resultLines);
-      sendBroadcast('output-update', { lines: resultLines });
     } catch (error) {
       const message =
         error instanceof DOMException && error.name === 'AbortError'
           ? 'Code execution timed out. Please try again.'
-          : 'Could not reach the code execution service.';
+          : error instanceof Error
+            ? error.message
+            : 'Could not reach the code execution service.';
       setOutput([message]);
     } finally {
       window.clearTimeout(timeoutId);
@@ -308,15 +414,16 @@ export function RoomShell({
   );
 
   const editorTabs = (
-    <Tabs defaultValue="editor" className="flex h-full min-w-0 flex-col">
+    <Tabs defaultValue="editor" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <div className="border-b border-border bg-white px-3 pt-2">
         <TabsList>
           <TabsTrigger value="editor">Editor</TabsTrigger>
           <TabsTrigger value="notes">Session notes</TabsTrigger>
         </TabsList>
       </div>
-      <TabsContent value="editor" className="mt-0 min-h-0 flex-1">
+      <TabsContent value="editor" className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden">
         <CodeEditor
+          sessionId={sessionId}
           files={files}
           activeFileName={activeFileName}
           onSelectFile={handleSelectFile}
@@ -326,13 +433,19 @@ export function RoomShell({
           output={output}
           isRunning={isRunning}
           onRun={runCode}
+          syncState={syncState}
+          syncError={syncError}
+          onRetrySync={retryWorkspaceSync}
+          executionProvider={executionProvider}
         />
       </TabsContent>
       <TabsContent value="notes" className="mt-0 min-h-0 flex-1 overflow-auto bg-white p-6">
         <h2 className="font-display text-lg font-semibold text-foreground">Session notes</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Live collaborative editor and private chat are active for this session.
-        </p>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Notes are shared with the other session participant and saved automatically.</p>
+        {syncError && <p role="alert" className="mt-3 text-xs text-destructive">Notes sync error: {syncError}</p>}
+        {syncState === 'error' && <Button className="mt-3" size="sm" variant="outline" onClick={retryWorkspaceSync}>Retry workspace sync</Button>}
+        <Textarea className="mt-4 min-h-64 resize-y font-mono text-sm" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add shared session notes…" aria-label="Shared session notes" />
+        <p className="mt-2 text-xs text-muted-foreground">{syncState === 'saving' ? 'Saving…' : syncState === 'error' ? 'Not synced' : syncState === 'connecting' ? 'Connecting…' : 'Saved'}</p>
       </TabsContent>
     </Tabs>
   );
@@ -348,13 +461,13 @@ export function RoomShell({
   if (isMobile) {
     return (
       <main className="min-h-screen min-w-0 bg-slate-950 p-2">
-        <Tabs defaultValue="editor" className="flex min-h-[calc(100vh-1rem)] min-w-0 flex-col">
+        <Tabs defaultValue="editor" className="flex h-[calc(100vh-1rem)] min-h-0 min-w-0 flex-col overflow-hidden">
         <TabsList className="grid w-full shrink-0 grid-cols-3">
           <TabsTrigger value="editor">Code</TabsTrigger>
           <TabsTrigger value="call">Call</TabsTrigger>
           <TabsTrigger value="chat">Private chat</TabsTrigger>
         </TabsList>
-        <TabsContent value="editor" className="mt-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-800">
+        <TabsContent value="editor" className="mt-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800">
           {editorTabs}
         </TabsContent>
         <TabsContent value="call" className="mt-2 min-h-[28rem] min-w-0 flex-1 overflow-hidden rounded-xl">
