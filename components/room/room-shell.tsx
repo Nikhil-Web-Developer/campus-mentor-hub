@@ -18,6 +18,7 @@ interface LastRun {
   fileName: string;
   language: RoomLanguage;
   lines: string[];
+  ranBy?: string;
 }
 const LANGUAGE_SET = new Set<string>(LANGUAGES);
 type SyncState = 'connecting' | 'synced' | 'saving' | 'error';
@@ -100,7 +101,7 @@ function parseLastRun(value: unknown): LastRun | null {
   if (!isRecord(value) || typeof value.runId !== 'string' || typeof value.fileName !== 'string' ||
       typeof value.language !== 'string' || !isRoomLanguage(value.language) || !Array.isArray(value.lines) ||
       !value.lines.every((line) => typeof line === 'string')) return null;
-  return { runId: value.runId, fileName: value.fileName, language: value.language, lines: value.lines };
+  return { runId: value.runId, fileName: value.fileName, language: value.language, lines: value.lines, ranBy: typeof value.ranBy === 'string' ? value.ranBy : undefined };
 }
 
 function getLanguageForFile(fileName: string): RoomLanguage | undefined {
@@ -164,6 +165,9 @@ export function RoomShell({
   const [output, setOutput] = useState<string[]>([]);
   const [outputContext, setOutputContext] = useState<{ fileName: string; language: string } | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const runFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const runTimerRef = useRef<number | null>(null);
+  const runIdRef = useRef<string | null>(null);
   const lastUpdatedAtRef = useRef<string | null>(null);
   const lastSavedSnapshotRef = useRef('');
   const saveControllerRef = useRef<AbortController | null>(null);
@@ -392,6 +396,35 @@ export function RoomShell({
     );
   }
 
+  function stopCode(message = 'Stopped: took longer than 10 seconds') {
+    if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
+    runTimerRef.current = null;
+    runFrameRef.current?.remove();
+    runFrameRef.current = null;
+    runIdRef.current = null;
+    setIsRunning(false);
+    if (message) void saveLastRun(activeFileName, language, [message]);
+  }
+
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      const msg = event.data as { roomRunId?: string; lines?: string[]; done?: boolean };
+      if (!runIdRef.current || msg?.roomRunId !== runIdRef.current || !Array.isArray(msg.lines)) return;
+      if (msg.done) {
+        if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
+        runTimerRef.current = null;
+        runFrameRef.current?.remove();
+        runFrameRef.current = null;
+        runIdRef.current = null;
+        setIsRunning(false);
+        const active = files.find((f) => f.name === activeFileName) ?? files[0];
+        if (active) void saveLastRun(active.name, language, msg.lines);
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [files, activeFileName, language]);
+
   async function runCode() {
     const active = files.find((f) => f.name === activeFileName) ?? files[0];
     if (!active) {
@@ -400,51 +433,23 @@ export function RoomShell({
     }
 
     setIsRunning(true);
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
-
-    try {
-      const res = await fetch('/api/code/execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ sessionId, language, code: active.content }),
-      });
-      const responseText = await res.text();
-      let data: { lines?: unknown; stdout?: unknown; stderr?: unknown; status?: unknown; error?: unknown } = {};
-      try {
-        data = JSON.parse(responseText) as typeof data;
-      } catch {
-        throw new Error(responseText.trim() || `Execution service returned HTTP ${res.status} with an invalid response.`);
-      }
-      const returnedLines = Array.isArray(data.lines)
-        ? data.lines.filter((line): line is string => typeof line === 'string')
-        : [
-            ...(typeof data.stdout === 'string' && data.stdout ? data.stdout.trimEnd().split('\n') : []),
-            ...(typeof data.stderr === 'string' && data.stderr ? data.stderr.trimEnd().split('\n').map((line) => `Error: ${line}`) : []),
-          ];
-      const hasValidOutput = Array.isArray(data.lines) || typeof data.stdout === 'string' || typeof data.stderr === 'string';
-      const resultLines = res.ok && hasValidOutput
-        ? returnedLines.length > 0 ? returnedLines : ['Executed with no output.']
-        : [typeof data.error === 'string' ? data.error : 'The code execution service returned an invalid response.'];
-
-      await saveLastRun(active.name, language, resultLines);
-    } catch (error) {
-      const message =
-        error instanceof DOMException && error.name === 'AbortError'
-          ? 'Code execution timed out. Please try again.'
-          : error instanceof Error
-            ? error.message
-            : 'Could not reach the code execution service.';
-      await saveLastRun(active.name, language, [message]);
-    } finally {
-      window.clearTimeout(timeoutId);
-      setIsRunning(false);
-    }
+    const runId = crypto.randomUUID();
+    runIdRef.current = runId;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.title = 'Isolated code runner';
+    frame.style.display = 'none';
+    const payload = JSON.stringify({ runId, language, code: active.content });
+    frame.srcdoc = `<script>const p=${payload};let lines=[],size=0;function add(x){let s=String(x);if(size>=102400)return;if(size+s.length>102400){s=s.slice(0,102400-size);lines.push(s);lines.push('(output truncated)');size=102400;return}size+=s.length;lines.push(s)};function finish(){parent.postMessage({roomRunId:p.runId,lines:lines.length?lines:['Executed with no output.'],done:true},'*')}window.addEventListener('error',e=>{add('Error: '+(e.message||'Uncaught error'));finish()});if(p.language==='Python'){add('Loading Python...');parent.postMessage({roomRunId:p.runId,lines,done:false},'*');(async()=>{try{importScripts('https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js');const py=await loadPyodide();let out='';py.setStdout({batched:s=>out+=s+'\\n'});py.setStderr({batched:s=>add('Error: '+s)});await py.runPythonAsync(p.code);if(out)add(out.trimEnd());finish()}catch(e){add('Error: '+e);finish()}})()}else if(p.language==='SQL'){(async()=>{try{importScripts('/sql-wasm.js');const SQL=await initSqlJs({locateFile:f=>'/'+f});const db=new SQL.Database();const results=db.exec(p.code);for(const r of results){add(r.columns.join(' | '));for(const row of r.values)add(row.join(' | '))}finish()}catch(e){add('Error: '+e);finish()}})()}else{const log=(label)=>(...a)=>add((label?label+': ':'')+a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '));console.log=log('');console.warn=log('Warning');console.error=log('Error');try{let code=p.code;if(p.language==='TypeScript'){const ts=await import('/_next/static/chunks/typescript.js').catch(()=>null);if(!ts)throw Error('TypeScript transpiler unavailable');code=ts.transpileModule(code,{reportDiagnostics:true}).outputText}new Function(code)();finish()}catch(e){add('Error: '+(e&&e.stack||e));finish()}}</script>`;
+    runFrameRef.current = frame;
+    document.body.appendChild(frame);
+    runTimerRef.current = window.setTimeout(() => stopCode(), 10_000);
   }
 
   async function saveLastRun(fileName: string, runLanguage: string, lines: string[]) {
-    const lastRun: LastRun = { runId: crypto.randomUUID(), fileName, language: runLanguage as RoomLanguage, lines };
+    const capped = lines.join('\n').slice(0, 102400).split('\n');
+    if (lines.join('\n').length > 102400) capped.push('(output truncated)');
+    const lastRun: LastRun = { runId: crypto.randomUUID(), fileName, language: runLanguage as RoomLanguage, lines: capped, ranBy: currentUserName };
     setOutput(lines);
     setOutputContext({ fileName, language: runLanguage });
     lastRunSnapshotRef.current = lastRun.runId;
@@ -526,6 +531,7 @@ export function RoomShell({
           onResetOutput={resetOutput}
           isRunning={isRunning}
           onRun={runCode}
+          onStop={() => stopCode('Stopped by user')}
           syncState={syncState}
           syncError={syncError}
           onRetrySync={retryWorkspaceSync}

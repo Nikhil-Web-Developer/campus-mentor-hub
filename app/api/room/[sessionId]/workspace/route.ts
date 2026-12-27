@@ -5,6 +5,7 @@ import { isSessionParticipant } from '@/lib/supabase/session-access';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL']);
+const RUN_LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'SQL']);
 const DEFAULT_FILES = [{ name: 'session.ts', language: 'TypeScript', content: '// Start coding collaboratively here...\n' }];
 const AUTH_TIMEOUT_MS = 8_000;
 const DATABASE_TIMEOUT_MS = 20_000;
@@ -201,7 +202,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ sess
       if (lastRun && typeof lastRun === 'object') {
         const run = lastRun as Record<string, unknown>;
         if (typeof run.fileName !== 'string' || run.fileName.length < 1 || run.fileName.length > 120 ||
-            typeof run.language !== 'string' || !LANGUAGES.has(run.language) ||
+            typeof run.language !== 'string' || !RUN_LANGUAGES.has(run.language) ||
             !Array.isArray(run.lines) || run.lines.length > 1000 ||
             !run.lines.every((line) => typeof line === 'string' && line.length <= 10_000)) {
           return apiError('Last run data is invalid.', 'INVALID_LAST_RUN', 400);

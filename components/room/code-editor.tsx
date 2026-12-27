@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { FileCode2, Play, Terminal, Users } from 'lucide-react';
+import { FileCode2, Play, Square, Terminal, Users } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import type { CodeFile } from '@/lib/types';
 
-const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'];
+const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'] as const;
+const ENABLED_LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'SQL']);
 const DEFAULT_EDITOR_PERCENT = 65;
 const MIN_PANEL_HEIGHT = 120;
 
@@ -23,6 +24,7 @@ interface CodeEditorProps {
   onResetOutput: () => void;
   isRunning: boolean;
   onRun: () => void | Promise<void>;
+  onStop: () => void;
   syncState: 'connecting' | 'synced' | 'saving' | 'error';
   syncError: string | null;
   onRetrySync: () => void;
@@ -42,6 +44,7 @@ export function CodeEditor({
   onResetOutput,
   isRunning,
   onRun,
+  onStop,
   syncState,
   syncError,
   onRetrySync,
@@ -143,16 +146,16 @@ export function CodeEditor({
             </SelectTrigger>
             <SelectContent>
               {LANGUAGES.map((l) => (
-                <SelectItem key={l} value={l} disabled={executionProvider === 'wandbox' && l !== 'JavaScript'}>
-                  {executionProvider === 'wandbox' && l !== 'JavaScript' ? `${l} (unavailable on Wandbox)` : l}
+                <SelectItem key={l} value={l} disabled={!ENABLED_LANGUAGES.has(l)} className={!ENABLED_LANGUAGES.has(l) ? 'text-muted-foreground' : undefined}>
+                  {!ENABLED_LANGUAGES.has(l) ? `${l} (Not available yet)` : l}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" className="h-8" onClick={onRun} disabled={isRunning}>
+          {isRunning ? <Button size="sm" variant="destructive" className="h-8" onClick={onStop}><Square className="mr-1.5 h-3.5 w-3.5" />Stop</Button> : <Button size="sm" className="h-8" onClick={onRun} disabled={!ENABLED_LANGUAGES.has(language)} title={!ENABLED_LANGUAGES.has(language) ? 'Not available yet' : undefined}>
             <Play className="mr-1.5 h-3.5 w-3.5" />
-            {isRunning ? 'Running...' : 'Run'}
-          </Button>
+            Run
+          </Button>}
           <div className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${syncState === 'error' ? 'border-red-700/50 bg-red-950 text-red-300' : 'border-emerald-700/50 bg-emerald-950 text-emerald-300'}`} role="status">
             <Users className="h-3 w-3" /> {syncState === 'connecting' ? 'Connecting…' : syncState === 'saving' ? 'Syncing…' : syncState === 'error' ? 'Sync error' : 'Synced'}
           </div>
