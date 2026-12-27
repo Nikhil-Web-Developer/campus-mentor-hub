@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useUser } from '@clerk/nextjs';
 import { ArrowLeft } from 'lucide-react';
 import { DashboardUser } from '@/components/dashboard-user';
+import { NotificationCenter } from '@/components/notification-center';
 
 interface DashboardShellProps {
   role: 'student' | 'mentor';
@@ -39,6 +40,7 @@ export function DashboardShell({
           </Link>
           <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-3 sm:w-auto sm:flex-nowrap">
             {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+            <NotificationCenter />
             <div className="shrink-0">
               <DashboardUser />
             </div>

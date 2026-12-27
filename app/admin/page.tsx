@@ -141,7 +141,7 @@ export default async function AdminPage() {
           workEmail: text(application, 'work_email'),
           whyMentor: text(application, 'why_mentor'),
           availability: availabilityList(application.availability),
-          submittedAt,
+          submittedAt: submittedAt ?? '',
         }];
       });
     }

@@ -1,66 +1,58 @@
-create table if not exists public.messages (
-  id uuid primary key default gen_random_uuid(),
-  session_id uuid not null references public.sessions(id) on delete cascade,
-  sender_id text not null,
-  body text not null check (char_length(btrim(body)) between 1 and 2000),
-  created_at timestamptz not null default now()
-);
+-- Run this once in the Supabase SQL Editor of the SAME project your app uses.
 
-create index if not exists messages_session_created_at_idx
-  on public.messages (session_id, created_at);
-
-alter table public.messages enable row level security;
-
-grant select, insert on table public.messages to authenticated;
-
-drop policy if exists "Accepted session participants can read messages"
-  on public.messages;
-create policy "Accepted session participants can read messages"
-  on public.messages
-  for select
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.sessions s
-      where s.id = messages.session_id
-        and s.status = 'accepted'
-        and (
-          s.mentor_id = (auth.jwt() ->> 'sub')
-          or s.student_id = (auth.jwt() ->> 'sub')
-        )
-    )
-  );
-
-drop policy if exists "Accepted session participants can send messages"
-  on public.messages;
-create policy "Accepted session participants can send messages"
-  on public.messages
-  for insert
-  to authenticated
-  with check (
-    sender_id = (auth.jwt() ->> 'sub')
-    and exists (
-      select 1
-      from public.sessions s
-      where s.id = messages.session_id
-        and s.status = 'accepted'
-        and (
-          s.mentor_id = (auth.jwt() ->> 'sub')
-          or s.student_id = (auth.jwt() ->> 'sub')
-        )
-    )
-  );
-
-do $$
+create or replace function public.send_room_message(
+  p_session_id uuid,
+  p_message_id uuid,
+  p_sender_id text,
+  p_body text
+)
+returns setof public.messages
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_body text := btrim(coalesce(p_body, ''));
 begin
+  if char_length(v_body) < 1 or char_length(v_body) > 2000 then
+    raise exception 'Message must be between 1 and 2000 characters'
+      using errcode = '22023';
+  end if;
+
+  -- Only the mentor or the student of an accepted session may send.
   if not exists (
     select 1
-    from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'messages'
+    from public.sessions s
+    where s.id = p_session_id
+      and s.status = 'accepted'
+      and (s.mentor_id = p_sender_id or s.student_id = p_sender_id)
   ) then
-    alter publication supabase_realtime add table public.messages;
+    raise exception 'Sender is not a participant of an accepted session'
+      using errcode = '42501';
   end if;
-end $$;
+
+  -- Idempotent: a retry with the same message id never creates a duplicate.
+  insert into public.messages (id, session_id, sender_id, body)
+  values (p_message_id, p_session_id, p_sender_id, v_body)
+  on conflict (id) do nothing;
+
+  return query
+    select m.*
+    from public.messages m
+    where m.id = p_message_id
+      and m.session_id = p_session_id
+      and m.sender_id = p_sender_id;
+end;
+$$;
+
+-- The route passes the sender id itself, so browsers must never call this directly.
+revoke all on function public.send_room_message(uuid, uuid, text, text)
+  from public, anon, authenticated;
+grant execute on function public.send_room_message(uuid, uuid, text, text)
+  to service_role;
+
+notify pgrst, 'reload schema';
+
+-- Check afterwards (should return one row):
+-- select proname, pg_get_function_arguments(oid) as args
+-- from pg_proc where proname = 'send_room_message';

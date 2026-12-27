@@ -52,7 +52,7 @@ function mergeRoomMessage(
     merged.set(incoming.id, {
       ...merged.get(incoming.id),
       ...incoming,
-      sendState: incoming.sendState,
+      sendState: incoming.sendState ?? merged.get(incoming.id)?.sendState,
     });
   }
 
@@ -73,6 +73,9 @@ export function ChatPanel({
   const [messages, setMessages] = useState<ChatMessageView[]>(() =>
     mergeRoomMessage([], initialMessages)
   );
+  const [participantNames, setParticipantNames] = useState<Record<string, string>>(() => ({
+    [currentUserId]: currentUserName,
+  }));
   const [body, setBody] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [realtimeError, setRealtimeError] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export function ChatPanel({
     'connecting'
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sendingIdsRef = useRef(new Set<string>());
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -119,7 +123,11 @@ export function ChatPanel({
           cache: 'no-store',
           credentials: 'same-origin',
         });
-        const data: { messages?: unknown; error?: string } = await res.json();
+        const data: {
+          messages?: unknown;
+          participantNames?: unknown;
+          error?: string;
+        } = await res.json();
         if (!res.ok) throw new Error(data.error ?? `Could not load messages (HTTP ${res.status})`);
         if (!Array.isArray(data.messages)) throw new Error('The server returned an invalid message list.');
         const fetchedMessages: RoomMessage[] = data.messages.filter(isRoomMessage);
@@ -129,6 +137,14 @@ export function ChatPanel({
         if (!active) return;
 
         setLoadError(null);
+        if (typeof data.participantNames === 'object' && data.participantNames !== null) {
+          const names = Object.fromEntries(
+            Object.entries(data.participantNames).filter(
+              (entry): entry is [string, string] => typeof entry[1] === 'string'
+            )
+          );
+          setParticipantNames(names);
+        }
         setMessages((current) => mergeRoomMessage(current, fetchedMessages));
       } catch (error) {
         if (active) {
@@ -238,7 +254,7 @@ export function ChatPanel({
     id: string
   ): Promise<{ message?: RoomMessage; error?: string }> {
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
     try {
       const res = await fetch(`/api/room/${sessionId}/messages`, {
         method: 'POST',
@@ -264,7 +280,7 @@ export function ChatPanel({
       return {
         error:
           error instanceof DOMException && error.name === 'AbortError'
-            ? 'Sending timed out. Check whether the message arrived before retrying.'
+            ? 'The send timed out. Retry this message safely.'
             : error instanceof Error
               ? `Message request failed: ${error.message}`
               : 'The message could not be sent. Please try again.',
@@ -274,24 +290,16 @@ export function ChatPanel({
     }
   }
 
-  async function handleSend(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = body.trim();
-    if (!trimmed) return;
+  async function sendMessage(message: ChatMessageView) {
+    const messageId = message.id;
+    if (sendingIdsRef.current.has(messageId)) return;
+    sendingIdsRef.current.add(messageId);
+    setMessages((current) => current.map((item) => item.id === messageId
+      ? { ...item, sendState: 'sending', sendError: undefined }
+      : item));
 
-    const optimisticId = crypto.randomUUID();
-    const optimistic: ChatMessageView = {
-      id: optimisticId,
-      session_id: sessionId,
-      sender_id: currentUserId,
-      body: trimmed,
-      created_at: new Date().toISOString(),
-      sendState: 'sending',
-    };
-    setMessages((current) => mergeRoomMessage(current, [optimistic]));
-    setBody('');
-
-    const result = await sendToServer(trimmed, optimisticId);
+    const result = await sendToServer(message.body, messageId);
+    sendingIdsRef.current.delete(messageId);
 
     if (result.message) {
       const savedMessage = result.message;
@@ -310,7 +318,7 @@ export function ChatPanel({
     } else {
       setMessages((current) =>
         current.map((message) =>
-          message.id === optimisticId
+          message.id === messageId
             ? {
                 ...message,
                 sendState: 'error',
@@ -320,6 +328,24 @@ export function ChatPanel({
         )
       );
     }
+  }
+
+  async function handleSend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = body.trim();
+    if (!trimmed) return;
+
+    const optimistic: ChatMessageView = {
+      id: crypto.randomUUID(),
+      session_id: sessionId,
+      sender_id: currentUserId,
+      body: trimmed,
+      created_at: new Date().toISOString(),
+      sendState: 'sending',
+    };
+    setMessages((current) => mergeRoomMessage(current, [optimistic]));
+    setBody('');
+    await sendMessage(optimistic);
   }
 
   return (
@@ -368,7 +394,8 @@ export function ChatPanel({
             <div key={message.id} className="flex flex-col gap-1">
               <div className={cn('flex items-baseline gap-2', isCurrentUser && 'justify-end')}>
                 <span className="text-xs font-semibold text-foreground">
-                  {isCurrentUser ? currentUserName : otherUserName}
+                  {participantNames[message.sender_id] ||
+                    (isCurrentUser ? currentUserName : otherUserName)}
                 </span>
                 <span className="text-[10px] text-muted-foreground">
                   {new Date(message.created_at).toLocaleTimeString([], {
@@ -392,9 +419,14 @@ export function ChatPanel({
                   {message.sendState === 'sending' && 'Sending…'}
                   {message.sendState === 'sent' && 'Sent'}
                   {message.sendState === 'error' && (
-                    <span role="alert" className="font-medium text-destructive">
-                      Not sent: {message.sendError}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span role="alert" className="font-medium text-destructive">
+                        Not sent: {message.sendError}
+                      </span>
+                      <Button type="button" size="sm" variant="outline" onClick={() => void sendMessage(message)}>
+                        Retry
+                      </Button>
+                    </div>
                   )}
                 </div>
               )}

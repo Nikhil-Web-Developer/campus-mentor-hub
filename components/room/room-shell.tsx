@@ -13,8 +13,28 @@ import type { CodeFile } from '@/lib/types';
 
 const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'] as const;
 type RoomLanguage = (typeof LANGUAGES)[number];
+interface LastRun {
+  runId: string;
+  fileName: string;
+  language: RoomLanguage;
+  lines: string[];
+}
 const LANGUAGE_SET = new Set<string>(LANGUAGES);
 type SyncState = 'connecting' | 'synced' | 'saving' | 'error';
+
+async function notifyMentorJoined(sessionId: string) {
+  try {
+    const response = await fetch(`/api/room/${sessionId}/mentor-joined`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const result = await response.json() as { reason?: string };
+    if (process.env.NODE_ENV !== 'production') console.info('[mentor-joined]', result.reason ?? `HTTP ${response.status}`);
+  } catch (error) {
+    if (process.env.NODE_ENV !== 'production') console.info('[mentor-joined] request_failed', error instanceof Error ? error.message : 'Request failed');
+  }
+}
 
 const LANGUAGE_EXTENSIONS: Record<RoomLanguage, string> = {
   TypeScript: 'ts',
@@ -51,6 +71,7 @@ function parseWorkspace(value: unknown): {
   activeFileName: string;
   language: RoomLanguage;
   notes: string;
+  lastRun: LastRun | null;
   updatedAt: string | null;
 } | null {
   if (!isRecord(value)) return null;
@@ -70,8 +91,16 @@ function parseWorkspace(value: unknown): {
     activeFileName,
     language,
     notes,
+    lastRun: parseLastRun(value.last_run),
     updatedAt: typeof value.updated_at === 'string' ? value.updated_at : null,
   };
+}
+
+function parseLastRun(value: unknown): LastRun | null {
+  if (!isRecord(value) || typeof value.runId !== 'string' || typeof value.fileName !== 'string' ||
+      typeof value.language !== 'string' || !isRoomLanguage(value.language) || !Array.isArray(value.lines) ||
+      !value.lines.every((line) => typeof line === 'string')) return null;
+  return { runId: value.runId, fileName: value.fileName, language: value.language, lines: value.lines };
 }
 
 function getLanguageForFile(fileName: string): RoomLanguage | undefined {
@@ -133,11 +162,28 @@ export function RoomShell({
   const [workspaceRetryVersion, setWorkspaceRetryVersion] = useState(0);
   const [saveQueueVersion, setSaveQueueVersion] = useState(0);
   const [output, setOutput] = useState<string[]>([]);
+  const [outputContext, setOutputContext] = useState<{ fileName: string; language: string } | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const lastUpdatedAtRef = useRef<string | null>(null);
   const lastSavedSnapshotRef = useRef('');
   const saveControllerRef = useRef<AbortController | null>(null);
   const saveQueuedRef = useRef(false);
+  const lastRunSnapshotRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const isMentor = leaveHref === '/dashboard/mentor';
+    if (isMentor) {
+      void notifyMentorJoined(sessionId);
+      return;
+    }
+    void fetch('/api/notifications/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ sessionId }),
+    }).catch(() => { /* Notification work must never block entering a room. */ });
+  }, [isLoaded, isSignedIn, leaveHref, sessionId]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 1023px)');
@@ -200,6 +246,12 @@ export function RoomShell({
           setNotes(workspace.notes);
           lastUpdatedAtRef.current = workspace.updatedAt;
           lastSavedSnapshotRef.current = JSON.stringify({ files: workspace.files, activeFileName: workspace.activeFileName, language: workspace.language, notes: workspace.notes });
+        }
+        const lastRunSnapshot = workspace.lastRun?.runId ?? 'null';
+        if (lastRunSnapshot !== lastRunSnapshotRef.current) {
+          lastRunSnapshotRef.current = lastRunSnapshot;
+          setOutput(workspace.lastRun?.lines ?? []);
+          setOutputContext(workspace.lastRun ? { fileName: workspace.lastRun.fileName, language: workspace.lastRun.language } : null);
         }
         firstLoad = false;
         setWorkspaceLoaded(true);
@@ -348,7 +400,6 @@ export function RoomShell({
     }
 
     setIsRunning(true);
-    setOutput([`$ running ${active.name} (${language})…`]);
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
 
@@ -377,7 +428,7 @@ export function RoomShell({
         ? returnedLines.length > 0 ? returnedLines : ['Executed with no output.']
         : [typeof data.error === 'string' ? data.error : 'The code execution service returned an invalid response.'];
 
-      setOutput(resultLines);
+      await saveLastRun(active.name, language, resultLines);
     } catch (error) {
       const message =
         error instanceof DOMException && error.name === 'AbortError'
@@ -385,10 +436,49 @@ export function RoomShell({
           : error instanceof Error
             ? error.message
             : 'Could not reach the code execution service.';
-      setOutput([message]);
+      await saveLastRun(active.name, language, [message]);
     } finally {
       window.clearTimeout(timeoutId);
       setIsRunning(false);
+    }
+  }
+
+  async function saveLastRun(fileName: string, runLanguage: string, lines: string[]) {
+    const lastRun: LastRun = { runId: crypto.randomUUID(), fileName, language: runLanguage as RoomLanguage, lines };
+    setOutput(lines);
+    setOutputContext({ fileName, language: runLanguage });
+    lastRunSnapshotRef.current = lastRun.runId;
+    try {
+      const response = await fetch(`/api/room/${sessionId}/workspace`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ lastRun }),
+      });
+      const result = await response.json() as { error?: string; code?: string };
+      if (!response.ok) throw new Error(`${result.error || 'Could not share the last run.'}${result.code ? ` [${result.code}]` : ''}`);
+    } catch (error) {
+      setSyncState('error');
+      setSyncError(error instanceof Error ? error.message : 'Could not share the last run.');
+    }
+  }
+
+  async function resetOutput() {
+    setOutput([]);
+    setOutputContext(null);
+    lastRunSnapshotRef.current = 'null';
+    try {
+      const response = await fetch(`/api/room/${sessionId}/workspace`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ lastRun: null }),
+      });
+      const result = await response.json() as { error?: string; code?: string };
+      if (!response.ok) throw new Error(`${result.error || 'Could not clear shared output.'}${result.code ? ` [${result.code}]` : ''}`);
+    } catch (error) {
+      setSyncState('error');
+      setSyncError(error instanceof Error ? error.message : 'Could not clear shared output.');
     }
   }
 
@@ -410,6 +500,7 @@ export function RoomShell({
       sessionTopic={sessionTopic}
       startTime={startTime}
       leaveHref={leaveHref}
+      onMentorStart={() => { if (leaveHref === '/dashboard/mentor') void notifyMentorJoined(sessionId); }}
     />
   );
 
@@ -431,6 +522,8 @@ export function RoomShell({
           language={language}
           onLanguageChange={handleLanguageChange}
           output={output}
+          outputContext={outputContext}
+          onResetOutput={resetOutput}
           isRunning={isRunning}
           onRun={runCode}
           syncState={syncState}

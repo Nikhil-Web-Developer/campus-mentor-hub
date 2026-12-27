@@ -19,6 +19,8 @@ interface CodeEditorProps {
   language: string;
   onLanguageChange: (lang: string) => void;
   output: string[];
+  outputContext: { fileName: string; language: string } | null;
+  onResetOutput: () => void;
   isRunning: boolean;
   onRun: () => void | Promise<void>;
   syncState: 'connecting' | 'synced' | 'saving' | 'error';
@@ -36,6 +38,8 @@ export function CodeEditor({
   language,
   onLanguageChange,
   output,
+  outputContext,
+  onResetOutput,
   isRunning,
   onRun,
   syncState,
@@ -188,10 +192,11 @@ export function CodeEditor({
           <div className="flex h-[34px] items-center justify-between gap-2 border-b border-slate-800 px-3">
             <Terminal className="h-3.5 w-3.5 text-slate-400" />
             <span className="mr-auto text-xs font-medium text-slate-400">Output</span>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-slate-300 hover:text-white" onClick={() => { setEditorPercent(DEFAULT_EDITOR_PERCENT); setOutputExpanded(false); restoreEditorPercentRef.current = null; }}>Reset</Button>
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-slate-300 hover:text-white" onClick={() => { onResetOutput(); setEditorPercent(DEFAULT_EDITOR_PERCENT); setOutputExpanded(false); restoreEditorPercentRef.current = null; }}>Reset</Button>
             <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-slate-300 hover:text-white" aria-expanded={outputExpanded} onClick={toggleOutputExpanded}>{outputExpanded ? 'Restore' : 'Expand'}</Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
+            {outputContext && <p className="mb-2 font-sans text-[11px] text-slate-500">Last run: {outputContext.fileName} · {outputContext.language}</p>}
             {output.length === 0 ? (
               <p className="text-slate-500">Run the file to see its output here.</p>
             ) : (

@@ -4,7 +4,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { isSessionParticipant } from '@/lib/supabase/session-access';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'Java', 'Go', 'SQL']);
+const LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL']);
 const DEFAULT_FILES = [{ name: 'session.ts', language: 'TypeScript', content: '// Start coding collaboratively here...\n' }];
 const AUTH_TIMEOUT_MS = 8_000;
 const DATABASE_TIMEOUT_MS = 20_000;
@@ -14,7 +14,8 @@ function apiError(error: string, code: string, status: number) {
   return NextResponse.json({ error, code }, { status });
 }
 
-async function timed<T>(label: string, operation: () => Promise<T>): Promise<T> {
+// Accepts PromiseLike because Supabase query builders are thenables, not real Promises.
+async function timed<T>(label: string, operation: () => PromiseLike<T>): Promise<T> {
   const startedAt = Date.now();
   console.info(`[room-workspace] ${label} started`, { startedAt });
   try {
@@ -51,8 +52,28 @@ type WorkspaceInput = {
   notes: string;
 };
 
-function databaseSignal(requestSignal: AbortSignal): AbortSignal {
-  return AbortSignal.any([requestSignal, AbortSignal.timeout(DATABASE_TIMEOUT_MS)]);
+// Runs one database operation with a signal that aborts when the client cancels the
+// request or when DATABASE_TIMEOUT_MS passes. The timer and listener are always cleaned up.
+async function withDatabaseSignal<T>(
+  requestSignal: AbortSignal,
+  run: (signal: AbortSignal) => PromiseLike<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const abortFromRequest = () => controller.abort(requestSignal.reason);
+
+  if (requestSignal.aborted) {
+    abortFromRequest();
+  } else {
+    requestSignal.addEventListener('abort', abortFromRequest, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), DATABASE_TIMEOUT_MS);
+
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    requestSignal.removeEventListener('abort', abortFromRequest);
+  }
 }
 
 async function authorize(sessionId: string, requestSignal: AbortSignal) {
@@ -71,12 +92,14 @@ async function authorize(sessionId: string, requestSignal: AbortSignal) {
       return { error: apiError('Request was cancelled by the client.', 'REQUEST_ABORTED', 408) };
     }
     const result = await timed(`sessions query session=${sessionId} attempt=${attempt}/2`, () =>
-      supabase
-        .from('sessions')
-        .select('id,mentor_id,student_id,status')
-        .eq('id', sessionId)
-        .abortSignal(databaseSignal(requestSignal))
-        .maybeSingle()
+      withDatabaseSignal(requestSignal, (signal) =>
+        supabase
+          .from('sessions')
+          .select('id,mentor_id,student_id,status')
+          .eq('id', sessionId)
+          .abortSignal(signal)
+          .maybeSingle()
+      )
     );
     session = result.data;
     error = result.error;
@@ -111,12 +134,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
     const access = await authorize(sessionId, request.signal);
     if ('error' in access) return access.error;
     const { data, error } = await timed(`room_workspaces read query session=${sessionId}`, () =>
-      access.supabase
-        .from('room_workspaces')
-        .select('files,active_file_name,language,session_notes,updated_at')
-        .eq('session_id', sessionId)
-        .abortSignal(databaseSignal(request.signal))
-        .maybeSingle()
+      withDatabaseSignal(request.signal, (signal) =>
+        access.supabase
+          .from('room_workspaces')
+        .select('files,active_file_name,language,session_notes,last_run,updated_at')
+          .eq('session_id', sessionId)
+          .abortSignal(signal)
+          .maybeSingle()
+      )
     );
     console.info('[room-workspace] room_workspaces read result', { failed: Boolean(error) });
     if (error) {
@@ -134,6 +159,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
         active_file_name: 'session.ts',
         language: 'TypeScript',
         session_notes: '',
+        last_run: null,
         updated_at: null,
       },
     });
@@ -167,6 +193,26 @@ export async function PUT(request: Request, { params }: { params: Promise<{ sess
       return apiError('Invalid workspace data.', 'INVALID_WORKSPACE_DATA', 400);
     }
     const value = input as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(value, 'lastRun')) {
+      const lastRun = value.lastRun;
+      if (lastRun !== null && (!lastRun || typeof lastRun !== 'object' || Array.isArray(lastRun))) {
+        return apiError('Last run data is invalid.', 'INVALID_LAST_RUN', 400);
+      }
+      if (lastRun && typeof lastRun === 'object') {
+        const run = lastRun as Record<string, unknown>;
+        if (typeof run.fileName !== 'string' || run.fileName.length < 1 || run.fileName.length > 120 ||
+            typeof run.language !== 'string' || !LANGUAGES.has(run.language) ||
+            !Array.isArray(run.lines) || run.lines.length > 1000 ||
+            !run.lines.every((line) => typeof line === 'string' && line.length <= 10_000)) {
+          return apiError('Last run data is invalid.', 'INVALID_LAST_RUN', 400);
+        }
+      }
+      const { error } = await access.supabase
+        .from('room_workspaces')
+        .upsert({ session_id: sessionId, last_run: lastRun, updated_at: new Date().toISOString() }, { onConflict: 'session_id' });
+      if (error) return apiError(`Could not update room output: ${error.message}`, 'OUTPUT_UPDATE_FAILED', 500);
+      return NextResponse.json({ last_run: lastRun });
+    }
     const files = value.files;
     if (
       !Array.isArray(files) || files.length < 1 || files.length > 50 ||
@@ -192,19 +238,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ sess
       notes: value.notes,
     };
     const { data, error } = await timed(`room_workspaces write upsert session=${sessionId}`, () =>
-      access.supabase
-        .from('room_workspaces')
-        .upsert({
-          session_id: sessionId,
-          files: workspace.files,
-          active_file_name: workspace.activeFileName,
-          language: workspace.language,
-          session_notes: workspace.notes,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'session_id' })
-        .select('files,active_file_name,language,session_notes,updated_at')
-        .abortSignal(databaseSignal(request.signal))
-        .single()
+      withDatabaseSignal(request.signal, (signal) =>
+        access.supabase
+          .from('room_workspaces')
+          .upsert({
+            session_id: sessionId,
+            files: workspace.files,
+            active_file_name: workspace.activeFileName,
+            language: workspace.language,
+            session_notes: workspace.notes,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'session_id' })
+        .select('files,active_file_name,language,session_notes,last_run,updated_at')
+          .abortSignal(signal)
+          .single()
+      )
     );
     console.info('[room-workspace] room_workspaces write result', { failed: Boolean(error) });
     if (error || !data) {

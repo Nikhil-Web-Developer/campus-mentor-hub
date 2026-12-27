@@ -1,9 +1,24 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
-import { getSessionForParticipant, isSessionParticipant } from '@/lib/supabase/session-access';
+import { getSessionForParticipant } from '@/lib/supabase/session-access';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MESSAGE_REQUEST_TIMEOUT_MS = 10_000;
+
+async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Message request timed out. Please retry.')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function isTimeout(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -49,7 +64,7 @@ async function getAuthorizedSession(sessionId: string) {
     return { response: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
   }
 
-  return { userId, supabase: createSupabaseAdminClient() };
+  return { userId, session, supabase: createSupabaseAdminClient() };
 }
 
 export async function GET(
@@ -72,7 +87,20 @@ export async function GET(
       console.error('Could not load room messages:', error.message);
       return NextResponse.json({ error: `Could not load messages: ${error.message}` }, { status: 500 });
     }
-    return NextResponse.json({ messages: data ?? [] });
+    const { data: profiles, error: profilesError } = await access.supabase
+      .from('profiles')
+      .select('user_id,full_name')
+      .in('user_id', [access.session.mentor_id, access.session.student_id])
+      .abortSignal(AbortSignal.timeout(10_000));
+    if (profilesError) {
+      console.error('Could not load current room participant names:', profilesError.message);
+      return NextResponse.json({ error: 'Could not load current participant names.' }, { status: 500 });
+    }
+
+    const participantNames = Object.fromEntries(
+      (profiles ?? []).map((profile) => [profile.user_id, profile.full_name?.trim() || 'Participant'])
+    );
+    return NextResponse.json({ messages: data ?? [], participantNames });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unexpected server error.';
     console.error('Unexpected room-message GET failure:', message);
@@ -85,69 +113,62 @@ export async function POST(
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
   try {
-    const { sessionId } = await params;
-    const { userId } = await auth();
-    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (!UUID_PATTERN.test(sessionId)) return NextResponse.json({ error: 'A valid session ID is required' }, { status: 400 });
+    const result = await withTimeout((async () => {
+      const { sessionId } = await params;
+      const { userId } = await auth();
+      if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      if (!UUID_PATTERN.test(sessionId)) {
+        return NextResponse.json({ error: 'A valid session ID is required' }, { status: 400 });
+      }
 
-    const supabase = createSupabaseAdminClient();
-    const { data: session, error: sessionError } = await supabase
-      .from('sessions')
-      .select('id,mentor_id,student_id,status')
-      .eq('id', sessionId)
-      .abortSignal(AbortSignal.timeout(10_000))
-      .maybeSingle();
-    if (sessionError) {
-      return dbFailure('Session access check', sessionError);
-    }
-    if (!session || !isSessionParticipant(session, userId) || session.status !== 'accepted') {
-      return NextResponse.json({ error: 'This accepted session was not found for the signed-in user.' }, { status: 404 });
-    }
+      let requestBody: unknown;
+      try {
+        requestBody = await req.json();
+      } catch {
+        return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      }
 
-    let requestBody: unknown;
-    try {
-      requestBody = await req.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
-    }
+      const body = typeof requestBody === 'object' && requestBody !== null && 'body' in requestBody
+        ? requestBody.body
+        : null;
+      const messageId = typeof requestBody === 'object' && requestBody !== null && 'id' in requestBody
+        ? requestBody.id
+        : undefined;
+      const trimmed = typeof body === 'string' ? body.trim() : '';
+      if (typeof messageId !== 'string' || !UUID_PATTERN.test(messageId)) {
+        return NextResponse.json({ error: 'A valid message ID is required' }, { status: 400 });
+      }
+      if (!trimmed || trimmed.length > 2000) {
+        return NextResponse.json({ error: 'Message must be between 1 and 2000 characters' }, { status: 400 });
+      }
 
-    const body = typeof requestBody === 'object' && requestBody !== null && 'body' in requestBody
-      ? requestBody.body
-      : null;
-    const messageId = typeof requestBody === 'object' && requestBody !== null && 'id' in requestBody
-      ? requestBody.id
-      : undefined;
-    const trimmed = typeof body === 'string' ? body.trim() : '';
-    if (messageId !== undefined && (typeof messageId !== 'string' || !UUID_PATTERN.test(messageId))) {
-      return NextResponse.json({ error: 'A valid message ID is required' }, { status: 400 });
-    }
-    if (!trimmed || trimmed.length > 2000) {
-      return NextResponse.json({ error: 'Message must be between 1 and 2000 characters' }, { status: 400 });
-    }
+      const supabase = createSupabaseAdminClient();
+      const { data, error } = await supabase
+        .rpc('send_room_message', {
+          p_session_id: sessionId,
+          p_message_id: messageId,
+          p_sender_id: userId,
+          p_body: trimmed,
+        })
+        .abortSignal(AbortSignal.timeout(MESSAGE_REQUEST_TIMEOUT_MS))
+        .maybeSingle();
 
-    const { data, error } = await supabase
-      .from('messages')
-      .insert({
-        ...(typeof messageId === 'string' ? { id: messageId } : {}),
-        session_id: sessionId,
-        sender_id: userId,
-        body: trimmed,
-      })
-      .select('id,session_id,sender_id,body,created_at')
-      .abortSignal(AbortSignal.timeout(10_000))
-      .single();
+      if (error) return dbFailure('Message send', error);
+      if (!data) {
+        console.error('Message send failed: The database returned no message row.');
+        return NextResponse.json({ error: 'The message could not be saved. Please retry.' }, { status: 500 });
+      }
 
-    if (error || !data) {
-      return dbFailure('Message insert', error ?? new Error('No message row was returned.'));
-    }
-
-    return NextResponse.json({ message: data }, { status: 201 });
+      return NextResponse.json({ message: data }, { status: 201 });
+    })(), MESSAGE_REQUEST_TIMEOUT_MS);
+    return result;
   } catch (error) {
+    const timedOut = isTimeout(error) || (error instanceof Error && /timed out/i.test(error.message));
     const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    console.error('Unexpected room-message POST failure:', message);
+    console.error('Unexpected room-message POST failure:', error);
     return NextResponse.json(
-      { error: isTimeout(error) ? 'Message request timed out. Please retry.' : `Could not send message: ${message}` },
-      { status: isTimeout(error) ? 504 : 500 }
+      { error: timedOut ? 'Message request timed out. Please retry.' : `Could not send message: ${message}` },
+      { status: timedOut ? 504 : 500 }
     );
   }
 }

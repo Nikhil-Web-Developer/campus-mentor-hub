@@ -22,7 +22,7 @@ export default async function RoomPage({ params }: RoomPageProps) {
   const { session, error: sessionError } = await getSessionForParticipant(
     sessionId,
     userId,
-    'id,mentor_id,student_id,status,starts_at,topic'
+    'id,mentor_id,student_id,status,starts_at,duration_min,topic'
   );
   console.info('[room-page] session query timing', { durationMs: Date.now() - sessionQueryStartedAt, failed: Boolean(sessionError) });
 

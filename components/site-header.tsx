@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Landmark, Menu, X } from 'lucide-react';
 import { Show, SignInButton, SignUpButton } from '@clerk/nextjs';
 import { DashboardUser } from '@/components/dashboard-user';
+import { NotificationCenter } from '@/components/notification-center';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -53,6 +54,7 @@ export function SiteHeader() {
             </SignUpButton>
           </Show>
           <Show when="signed-in">
+            <NotificationCenter />
             <DashboardUser />
           </Show>
         </div>
@@ -92,6 +94,7 @@ export function SiteHeader() {
               </SignUpButton>
             </Show>
             <Show when="signed-in">
+              <NotificationCenter />
               <DashboardUser compact />
             </Show>
           </div>

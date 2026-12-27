@@ -1,18 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ConnectionState, Track } from 'livekit-client';
+import { ConnectionState } from 'livekit-client';
 import {
-  MediaDeviceMenu,
-  TrackToggle,
   LiveKitRoom,
   VideoConference,
   useConnectionState,
   useRoomContext,
 } from '@livekit/components-react';
-import { Camera, Mic, MonitorUp, PhoneOff, Shield, Volume2 } from 'lucide-react';
+import { Camera, CameraOff, LoaderCircle, Mic, MicOff, Phone, PhoneOff, Shield } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -24,6 +20,7 @@ interface VideoPanelProps {
   sessionTopic: string;
   startTime: string;
   leaveHref: string;
+  onMentorStart: () => void;
 }
 
 interface LiveKitCredentials {
@@ -31,108 +28,74 @@ interface LiveKitCredentials {
   serverUrl: string;
 }
 
-function ConnectionStateMonitor({
-  onChange,
-}: {
-  onChange: (state: ConnectionState) => void;
-}) {
-  const state = useConnectionState();
+type CallState = 'idle' | 'connecting' | 'connected' | 'ended' | 'error';
 
+function ConnectionStateMonitor({ onChange }: { onChange: (state: ConnectionState) => void }) {
+  const state = useConnectionState();
   useEffect(() => onChange(state), [onChange, state]);
   return null;
 }
 
 function getConnectionLabel(state: ConnectionState): string {
   switch (state) {
-    case ConnectionState.Connected:
-      return 'Connected';
-    case ConnectionState.Connecting:
-      return 'Connecting';
-    case ConnectionState.Reconnecting:
-      return 'Reconnecting';
-    case ConnectionState.SignalReconnecting:
-      return 'Restoring signal';
-    case ConnectionState.Disconnected:
-      return 'Disconnected';
+    case ConnectionState.Connected: return 'Connected';
+    case ConnectionState.Connecting: return 'Connecting';
+    case ConnectionState.Reconnecting: return 'Reconnecting';
+    case ConnectionState.SignalReconnecting: return 'Restoring signal';
+    case ConnectionState.Disconnected: return 'Disconnected';
   }
 }
 
-function RoomCallControls({ leaveHref }: { leaveHref: string }) {
-  const connectionState = useConnectionState();
+function RoomCallControls({ onDisconnected }: { onDisconnected: () => void }) {
   const room = useRoomContext();
-  const router = useRouter();
-  const isLeaving = useRef(false);
-  const isJoined = connectionState === ConnectionState.Connected;
-  const controlClassName =
-    'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50';
+  const [micEnabled, setMicEnabled] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [micIssue, setMicIssue] = useState('');
+  const [cameraIssue, setCameraIssue] = useState('');
+  const baseClass = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
-  async function leaveRoom() {
-    if (isLeaving.current) return;
-    isLeaving.current = true;
-
-    if (connectionState === ConnectionState.Connected) {
-      try {
-        await room.disconnect();
-      } catch (error) {
-        console.warn(
-          'Could not cleanly disconnect from the video room:',
-          error instanceof Error ? error.message : 'Unknown disconnect error.'
-        );
-      }
+  async function toggleMicrophone() {
+    const enabled = !micEnabled;
+    try {
+      await room.localParticipant.setMicrophoneEnabled(enabled);
+      setMicEnabled(enabled);
+      setMicIssue('');
+    } catch (error) {
+      setMicEnabled(false);
+      setMicIssue(error instanceof Error ? error.message : 'Microphone unavailable.');
     }
+  }
 
-    router.push(leaveHref);
+  async function toggleCamera() {
+    const enabled = !cameraEnabled;
+    try {
+      await room.localParticipant.setCameraEnabled(enabled);
+      setCameraEnabled(enabled);
+      setCameraIssue('');
+    } catch (error) {
+      setCameraEnabled(false);
+      setCameraIssue(error instanceof Error ? error.message : 'Camera unavailable.');
+    }
+  }
+
+  async function disconnect() {
+    try {
+      await room.disconnect();
+    } finally {
+      onDisconnected();
+    }
   }
 
   return (
     <div role="group" aria-label="Call controls" className="flex shrink-0 justify-center py-1">
       <div className="flex max-w-full items-center justify-center gap-2 rounded-full border border-slate-800 bg-slate-900 p-1.5">
-        <TrackToggle
-          source={Track.Source.Microphone}
-          showIcon={false}
-          disabled={!isJoined}
-          aria-label="Toggle microphone"
-          title="Toggle microphone"
-          className={controlClassName}
-        >
-          <Mic aria-hidden="true" className="h-4 w-4" />
-        </TrackToggle>
-        <TrackToggle
-          source={Track.Source.Camera}
-          showIcon={false}
-          disabled={!isJoined}
-          aria-label="Toggle camera"
-          title="Toggle camera"
-          className={controlClassName}
-        >
-          <Camera aria-hidden="true" className="h-4 w-4" />
-        </TrackToggle>
-        <MediaDeviceMenu
-          kind="audiooutput"
-          aria-label="Select speaker or audio output"
-          title="Speaker / audio output"
-          className={controlClassName}
-          disabled={!isJoined}
-        >
-          <Volume2 aria-hidden="true" className="h-4 w-4" />
-        </MediaDeviceMenu>
-        <TrackToggle
-          source={Track.Source.ScreenShare}
-          showIcon={false}
-          disabled={!isJoined}
-          aria-label="Toggle screen sharing"
-          title="Toggle screen sharing"
-          className={controlClassName}
-        >
-          <MonitorUp aria-hidden="true" className="h-4 w-4" />
-        </TrackToggle>
-        <button
-          type="button"
-          onClick={() => void leaveRoom()}
-          aria-label="Leave room"
-          title="Leave room"
-          className={cn(controlClassName, 'bg-red-700 hover:bg-red-600')}
-        >
+        <button type="button" onClick={() => void toggleMicrophone()} aria-label={micEnabled ? 'Mute' : 'Turn on microphone'} title={micIssue || (micEnabled ? 'Mute' : 'Turn on microphone')} className={cn(baseClass, micEnabled ? 'bg-slate-800 hover:bg-slate-700' : 'bg-slate-700 hover:bg-slate-600')}>
+          {micEnabled ? <Mic aria-hidden="true" className="h-4 w-4" /> : <MicOff aria-hidden="true" className="h-4 w-4" />}
+        </button>
+        <button type="button" onClick={() => void toggleCamera()} aria-label={cameraEnabled ? 'Turn off camera' : 'Turn on camera'} title={cameraIssue || (cameraEnabled ? 'Turn off camera' : 'Turn on camera')} className={cn(baseClass, cameraEnabled ? 'bg-slate-800 hover:bg-slate-700' : 'bg-slate-700 hover:bg-slate-600')}>
+          {cameraEnabled ? <Camera aria-hidden="true" className="h-4 w-4" /> : <CameraOff aria-hidden="true" className="h-4 w-4" />}
+        </button>
+        <button type="button" onClick={() => void disconnect()} aria-label="End call" title="End call" className={cn(baseClass, 'bg-red-700 hover:bg-red-600')}>
           <PhoneOff aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
@@ -140,177 +103,121 @@ function RoomCallControls({ leaveHref }: { leaveHref: string }) {
   );
 }
 
-function LeaveRoomLink({ href }: { href: string }) {
-  return (
-    <div className="mt-3 flex shrink-0 justify-center">
-      <Link
-        href={href}
-        aria-label="Leave room"
-        title="Leave room"
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white transition-colors hover:bg-red-600"
-      >
-        <PhoneOff aria-hidden="true" className="h-4 w-4" />
-      </Link>
-    </div>
-  );
-}
-
-export function VideoPanel({
-  sessionId,
-  mentorName,
-  mentorAvatarUrl,
-  sessionTopic,
-  startTime,
-  leaveHref,
-}: VideoPanelProps) {
+export function VideoPanel({ sessionId, mentorName, mentorAvatarUrl, sessionTopic, startTime, leaveHref, onMentorStart }: VideoPanelProps) {
+  const isMentor = leaveHref === '/dashboard/mentor';
   const [credentials, setCredentials] = useState<LiveKitCredentials | null>(null);
-  const [isLoadingToken, setIsLoadingToken] = useState(true);
-  const [tokenError, setTokenError] = useState<string | null>(null);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [connectionState, setConnectionState] = useState<ConnectionState>(
-    ConnectionState.Disconnected
-  );
-  const handleConnectionStateChange = useCallback((state: ConnectionState) => {
-    setConnectionState(state);
-    if (state === ConnectionState.Connected) setConnectionError(null);
-  }, []);
+  const [callState, setCallState] = useState<CallState>('idle');
+  const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.Disconnected);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [mentorStarted, setMentorStarted] = useState(isMentor);
+  const isConnecting = useRef(false);
 
   useEffect(() => {
+    if (isMentor) return;
     let active = true;
-    setCredentials(null);
-    setTokenError(null);
-    setConnectionError(null);
-    setConnectionState(ConnectionState.Disconnected);
-    setIsLoadingToken(true);
-
-    async function requestToken() {
+    const checkMentor = async () => {
       try {
         const response = await fetch('/api/livekit/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ sessionId }),
+          body: JSON.stringify({ sessionId, checkPresence: true }),
         });
-        const result: {
-          token?: unknown;
-          serverUrl?: unknown;
-          error?: string;
-        } = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.error ?? `Could not authorize video (HTTP ${response.status})`);
-        }
-        if (typeof result.token !== 'string' || typeof result.serverUrl !== 'string') {
-          throw new Error('The video service returned an invalid access token.');
-        }
-        if (!active) return;
-
-        setCredentials({ token: result.token, serverUrl: result.serverUrl });
-        setTokenError(null);
-      } catch (error) {
-        if (active) {
-          setTokenError(
-            error instanceof Error ? error.message : 'Could not authorize video access.'
-          );
-        }
-      } finally {
-        if (active) setIsLoadingToken(false);
-      }
-    }
-
-    void requestToken();
-    return () => {
-      active = false;
+        const result = await response.json();
+        if (active && response.ok) setMentorStarted(Boolean(result.mentorConnected));
+      } catch { /* Keep the join button disabled until presence is confirmed. */ }
     };
-  }, [sessionId]);
+    void checkMentor();
+    const timer = setInterval(() => void checkMentor(), 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, [isMentor, sessionId]);
 
-  const errorReason = tokenError ?? connectionError;
-  const connectionLabel = isLoadingToken
-    ? 'Connecting'
-    : errorReason
-      ? `Error: ${errorReason}`
-      : getConnectionLabel(connectionState);
-  const isConnected =
-    connectionState === ConnectionState.Connected && !tokenError && !connectionError;
-  const mentorInitials = mentorName
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .join('');
+  const handleConnectionStateChange = useCallback((state: ConnectionState) => {
+    setConnectionState(state);
+    if (state === ConnectionState.Connected) {
+      setCallState('connected');
+      setErrorMessage('');
+    }
+  }, []);
+
+  async function startCall() {
+    if (isConnecting.current || (!isMentor && !mentorStarted)) return;
+    if (isMentor) onMentorStart();
+    isConnecting.current = true;
+    setCallState('connecting');
+    setErrorMessage('');
+    try {
+      const response = await fetch('/api/livekit/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ sessionId }),
+      });
+      const result: { token?: unknown; serverUrl?: unknown; error?: string } = await response.json();
+      if (!response.ok) throw new Error(result.error ?? `Could not authorize video (HTTP ${response.status})`);
+      if (typeof result.token !== 'string' || typeof result.serverUrl !== 'string') throw new Error('The video service returned invalid access credentials.');
+      setCredentials({ token: result.token, serverUrl: result.serverUrl });
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not authorize video access.');
+      setCallState('error');
+    } finally {
+      isConnecting.current = false;
+    }
+  }
+
+  const mentorInitials = mentorName.split(/\s+/).filter(Boolean).map((part) => part[0]).join('');
+  const connectionLabel = callState === 'error' ? 'Call error' : callState === 'connecting' ? 'Connecting' : callState === 'connected' ? getConnectionLabel(connectionState) : callState === 'ended' ? 'Call ended' : 'Ready';
+  const callButtonDisabled = callState === 'connecting' || (!isMentor && !mentorStarted);
 
   return (
-    <div
-      data-lk-theme="default"
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-slate-950 p-3 sm:p-4"
-    >
+    <div data-lk-theme="default" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-slate-950 p-3 sm:p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Avatar className="h-9 w-9 border border-slate-700">
             {mentorAvatarUrl && <AvatarImage src={mentorAvatarUrl} alt={mentorName} />}
-            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
-              {mentorInitials || 'M'}
-            </AvatarFallback>
+            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">{mentorInitials || 'M'}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="truncate font-display text-sm font-semibold text-slate-100">
-              {sessionTopic}
-            </p>
+            <p className="truncate font-display text-sm font-semibold text-slate-100">{sessionTopic}</p>
             <p className="text-xs text-slate-500">Private mentorship room · {startTime}</p>
           </div>
         </div>
-        <Badge
-          variant="secondary"
-          className={cn(
-            'shrink-0 gap-1 border',
-            errorReason
-              ? 'border-red-700 bg-red-950 text-red-300'
-              : isConnected
-              ? 'border-emerald-700 bg-emerald-950 text-emerald-300'
-              : 'border-slate-700 bg-slate-800 text-slate-300'
-          )}
-        >
+        <Badge variant="secondary" className={cn('shrink-0 gap-1 border', callState === 'error' ? 'border-red-700 bg-red-950 text-red-300' : callState === 'connected' ? 'border-emerald-700 bg-emerald-950 text-emerald-300' : 'border-slate-700 bg-slate-800 text-slate-300')}>
           <Shield className="h-3 w-3" /> {connectionLabel}
         </Badge>
       </div>
 
-      {tokenError && (
-        <p role="alert" className="mt-3 text-center text-xs text-amber-300">
-          {tokenError}
-        </p>
-      )}
-      {connectionError && (
-        <p role="alert" className="mt-3 text-center text-xs text-amber-300">
-          {connectionError}
-        </p>
-      )}
-
-      {isLoadingToken && (
-        <div role="status" className="flex min-h-0 flex-1 items-center justify-center text-sm text-slate-400">
-          Connecting to video…
-        </div>
-      )}
-      {!isLoadingToken && credentials && !tokenError && (
+      {errorMessage && <p role="status" className="mt-2 text-center text-xs text-amber-300">{errorMessage}</p>}
+      {(callState === 'connecting' || callState === 'connected') && credentials && (
         <LiveKitRoom
           serverUrl={credentials.serverUrl}
           token={credentials.token}
           connect
-          audio
-          video
           options={{ adaptiveStream: true, dynacast: true }}
           className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden"
-          onError={(error) => {
-            console.error('LiveKit room connection failed:', error.message);
-            setConnectionError(error.message);
-          }}
+          onDisconnected={() => { setCredentials(null); setCallState('ended'); }}
+          onError={(error) => { setErrorMessage(error.message); setCallState('error'); }}
         >
           <ConnectionStateMonitor onChange={handleConnectionStateChange} />
-          <VideoConference
-            className="min-h-0 min-w-0 flex-1 overflow-hidden [&_.lk-control-bar]:hidden"
-          />
-          <RoomCallControls leaveHref={leaveHref} />
+          <VideoConference className="min-h-0 min-w-0 flex-1 overflow-hidden [&_.lk-control-bar]:hidden" />
+          <RoomCallControls onDisconnected={() => { setCredentials(null); setCallState('ended'); }} />
         </LiveKitRoom>
       )}
-      {(!credentials || tokenError) && <LeaveRoomLink href={leaveHref} />}
+
+      {callState !== 'connected' && (
+        <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center">
+          <button
+            type="button"
+            onClick={() => void startCall()}
+            disabled={callButtonDisabled}
+            aria-label={isMentor ? 'Start call' : 'Join call'}
+            title={isMentor ? 'Start call' : mentorStarted ? 'Join call' : 'Waiting for the mentor to start the call'}
+            className={cn('flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40', callState === 'error' && 'ring-2 ring-red-500/60')}
+          >
+            {callState === 'connecting' ? <LoaderCircle aria-hidden="true" className="h-5 w-5 animate-spin" /> : <Phone aria-hidden="true" className="h-5 w-5" />}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
