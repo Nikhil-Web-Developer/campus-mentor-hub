@@ -109,28 +109,8 @@ export function VideoPanel({ sessionId, mentorName, mentorAvatarUrl, sessionTopi
   const [callState, setCallState] = useState<CallState>('idle');
   const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.Disconnected);
   const [errorMessage, setErrorMessage] = useState('');
-  const [mentorStarted, setMentorStarted] = useState(isMentor);
   const isConnecting = useRef(false);
-
-  useEffect(() => {
-    if (isMentor) return;
-    let active = true;
-    const checkMentor = async () => {
-      try {
-        const response = await fetch('/api/livekit/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ sessionId, checkPresence: true }),
-        });
-        const result = await response.json();
-        if (active && response.ok) setMentorStarted(Boolean(result.mentorConnected));
-      } catch { /* Keep the join button disabled until presence is confirmed. */ }
-    };
-    void checkMentor();
-    const timer = setInterval(() => void checkMentor(), 3000);
-    return () => { active = false; clearInterval(timer); };
-  }, [isMentor, sessionId]);
+  const credentialsRequestRef = useRef<Promise<LiveKitCredentials> | null>(null);
 
   const handleConnectionStateChange = useCallback((state: ConnectionState) => {
     setConnectionState(state);
@@ -141,22 +121,35 @@ export function VideoPanel({ sessionId, mentorName, mentorAvatarUrl, sessionTopi
   }, []);
 
   async function startCall() {
-    if (isConnecting.current || (!isMentor && !mentorStarted)) return;
+    if (isConnecting.current) return;
     if (isMentor) onMentorStart();
     isConnecting.current = true;
     setCallState('connecting');
     setErrorMessage('');
     try {
-      const response = await fetch('/api/livekit/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ sessionId }),
-      });
-      const result: { token?: unknown; serverUrl?: unknown; error?: string } = await response.json();
-      if (!response.ok) throw new Error(result.error ?? `Could not authorize video (HTTP ${response.status})`);
-      if (typeof result.token !== 'string' || typeof result.serverUrl !== 'string') throw new Error('The video service returned invalid access credentials.');
-      setCredentials({ token: result.token, serverUrl: result.serverUrl });
+      if (!credentialsRequestRef.current) {
+        credentialsRequestRef.current = (async () => {
+          let lastError: Error = new Error('Could not authorize video access.');
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const response = await fetch('/api/livekit/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ sessionId }),
+              });
+              const result: { token?: unknown; serverUrl?: unknown; error?: string } = await response.json();
+              if (!response.ok) throw new Error(result.error ?? `Could not authorize video (HTTP ${response.status})`);
+              if (typeof result.token !== 'string' || typeof result.serverUrl !== 'string') throw new Error('The video service returned invalid access credentials.');
+              return { token: result.token, serverUrl: result.serverUrl };
+            } catch (error) {
+              lastError = error instanceof Error ? error : new Error('Could not authorize video access.');
+            }
+          }
+          throw lastError;
+        })();
+      }
+      setCredentials(await credentialsRequestRef.current);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not authorize video access.');
       setCallState('error');
@@ -167,7 +160,7 @@ export function VideoPanel({ sessionId, mentorName, mentorAvatarUrl, sessionTopi
 
   const mentorInitials = mentorName.split(/\s+/).filter(Boolean).map((part) => part[0]).join('');
   const connectionLabel = callState === 'error' ? 'Call error' : callState === 'connecting' ? 'Connecting' : callState === 'connected' ? getConnectionLabel(connectionState) : callState === 'ended' ? 'Call ended' : 'Ready';
-  const callButtonDisabled = callState === 'connecting' || (!isMentor && !mentorStarted);
+  const callButtonDisabled = callState === 'connecting';
 
   return (
     <div data-lk-theme="default" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-slate-950 p-3 sm:p-4">
@@ -211,7 +204,7 @@ export function VideoPanel({ sessionId, mentorName, mentorAvatarUrl, sessionTopi
             onClick={() => void startCall()}
             disabled={callButtonDisabled}
             aria-label={isMentor ? 'Start call' : 'Join call'}
-            title={isMentor ? 'Start call' : mentorStarted ? 'Join call' : 'Waiting for the mentor to start the call'}
+            title={isMentor ? 'Start call' : 'Join call'}
             className={cn('flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40', callState === 'error' && 'ring-2 ring-red-500/60')}
           >
             {callState === 'connecting' ? <LoaderCircle aria-hidden="true" className="h-5 w-5 animate-spin" /> : <Phone aria-hidden="true" className="h-5 w-5" />}

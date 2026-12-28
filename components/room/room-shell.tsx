@@ -1,17 +1,19 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { VideoPanel } from '@/components/room/video-panel';
 import { ChatPanel, type RoomMessage } from '@/components/room/chat-panel';
 import { CodeEditor } from '@/components/room/code-editor';
+import { createRunnerFrame } from '@/components/room/iframe-runner';
 import { FileExplorer } from '@/components/room/file-explorer';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import type { CodeFile } from '@/lib/types';
 
 const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'] as const;
+const ENABLE_PYTHON_SQL = false;
 type RoomLanguage = (typeof LANGUAGES)[number];
 interface LastRun {
   runId: string;
@@ -19,6 +21,7 @@ interface LastRun {
   language: RoomLanguage;
   lines: string[];
   ranBy?: string;
+  ranAt?: string;
 }
 const LANGUAGE_SET = new Set<string>(LANGUAGES);
 type SyncState = 'connecting' | 'synced' | 'saving' | 'error';
@@ -101,7 +104,7 @@ function parseLastRun(value: unknown): LastRun | null {
   if (!isRecord(value) || typeof value.runId !== 'string' || typeof value.fileName !== 'string' ||
       typeof value.language !== 'string' || !isRoomLanguage(value.language) || !Array.isArray(value.lines) ||
       !value.lines.every((line) => typeof line === 'string')) return null;
-  return { runId: value.runId, fileName: value.fileName, language: value.language, lines: value.lines, ranBy: typeof value.ranBy === 'string' ? value.ranBy : undefined };
+  return { runId: value.runId, fileName: value.fileName, language: value.language, lines: value.lines, ranBy: typeof value.ran_by === 'string' ? value.ran_by : undefined, ranAt: typeof value.ran_at === 'string' ? value.ran_at : undefined };
 }
 
 function getLanguageForFile(fileName: string): RoomLanguage | undefined {
@@ -135,7 +138,6 @@ interface RoomShellProps {
   startTime: string;
   leaveHref: string;
   initialMessages: RoomMessage[];
-  executionProvider: string;
 }
 
 export function RoomShell({
@@ -149,7 +151,6 @@ export function RoomShell({
   startTime,
   leaveHref,
   initialMessages,
-  executionProvider,
 }: RoomShellProps) {
   const { isLoaded, isSignedIn } = useAuth();
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
@@ -163,11 +164,23 @@ export function RoomShell({
   const [workspaceRetryVersion, setWorkspaceRetryVersion] = useState(0);
   const [saveQueueVersion, setSaveQueueVersion] = useState(0);
   const [output, setOutput] = useState<string[]>([]);
-  const [outputContext, setOutputContext] = useState<{ fileName: string; language: string } | null>(null);
+  const [outputContext, setOutputContext] = useState<{ fileName: string; language: string; ranBy?: string } | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [shareError, setShareError] = useState(false);
+  const [pythonLoadStatus, setPythonLoadStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [pythonLoadError, setPythonLoadError] = useState<string | null>(null);
+  const pendingRunRef = useRef<{ fileName: string; language: string; source: string } | null>(null);
   const runFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const ensureRunnerFrameRef = useRef<() => HTMLIFrameElement>(() => { throw new Error('Runner frame is not ready.'); });
+  const startPendingRunRef = useRef<() => void>(() => undefined);
+  const failRunnerStartRef = useRef<() => void>(() => undefined);
+  const frameReadyRef = useRef(false);
+  const pythonLoadRequestedRef = useRef(false);
   const runTimerRef = useRef<number | null>(null);
+  const runnerReadyTimerRef = useRef<number | null>(null);
+  const pythonLoadTimerRef = useRef<number | null>(null);
   const runIdRef = useRef<string | null>(null);
+  const pythonLoadStatusRef = useRef<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const lastUpdatedAtRef = useRef<string | null>(null);
   const lastSavedSnapshotRef = useRef('');
   const saveControllerRef = useRef<AbortController | null>(null);
@@ -255,7 +268,7 @@ export function RoomShell({
         if (lastRunSnapshot !== lastRunSnapshotRef.current) {
           lastRunSnapshotRef.current = lastRunSnapshot;
           setOutput(workspace.lastRun?.lines ?? []);
-          setOutputContext(workspace.lastRun ? { fileName: workspace.lastRun.fileName, language: workspace.lastRun.language } : null);
+          setOutputContext(workspace.lastRun ? { fileName: workspace.lastRun.fileName, language: workspace.lastRun.language, ranBy: workspace.lastRun.ranBy === currentUserId ? 'You' : 'Other participant' } : null);
         }
         firstLoad = false;
         setWorkspaceLoaded(true);
@@ -287,7 +300,7 @@ export function RoomShell({
       requestController?.abort();
       saveControllerRef.current?.abort();
     };
-  }, [isLoaded, isSignedIn, sessionId, workspaceRetryVersion]);
+  }, [currentUserId, isLoaded, isSignedIn, sessionId, workspaceRetryVersion]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !workspaceLoaded) return;
@@ -396,34 +409,173 @@ export function RoomShell({
     );
   }
 
-  function stopCode(message = 'Stopped: took longer than 10 seconds') {
-    if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
-    runTimerRef.current = null;
+  const saveLastRun = useCallback(async (fileName: string, runLanguage: string, lines: string[], source: string) => {
+    const joined = lines.join('\n');
+    const cappedLines = joined.length > 102_400 ? [...joined.slice(0, 102_400).split('\n'), '(output truncated)'] : lines;
+    setOutput(cappedLines);
+    setOutputContext({ fileName, language: runLanguage, ranBy: 'You' });
+    setShareError(false);
+    try {
+      const response = await fetch('/api/code/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', signal: AbortSignal.timeout(15_000), body: JSON.stringify({ sessionId, fileName, language: runLanguage, source, stdout: cappedLines.join('\n'), stderr: '' }) });
+      if (!response.ok) throw new Error('Could not share output');
+      const data = await response.json() as { last_run?: { runId?: string } };
+      lastRunSnapshotRef.current = data.last_run?.runId ?? crypto.randomUUID();
+    } catch {
+      setShareError(true);
+    }
+  }, [sessionId]);
+
+  function setPythonStatus(status: 'idle' | 'loading' | 'ready' | 'error', error: string | null = null) {
+    pythonLoadStatusRef.current = status;
+    setPythonLoadStatus(status);
+    setPythonLoadError(error);
+  }
+
+  function startPendingRun() {
+    const run = pendingRunRef.current;
+    const frame = runFrameRef.current;
+    if (!run || !frame || !frameReadyRef.current || (run.language === 'Python' && pythonLoadStatusRef.current !== 'ready')) return;
+    const runId = crypto.randomUUID();
+    runIdRef.current = runId;
+    setOutput([]);
+    frame.contentWindow?.postMessage({
+      type: 'ROOM_RUN',
+      payload: { runId, language: run.language, code: run.source, debug: process.env.NODE_ENV !== 'production' },
+    }, '*');
+    runTimerRef.current = window.setTimeout(() => stopCode(), 10_000);
+  }
+  startPendingRunRef.current = startPendingRun;
+
+  function ensureRunnerFrame() {
+    if (runFrameRef.current) return runFrameRef.current;
+    const frame = createRunnerFrame();
+    frame.onload = () => {
+      if (runFrameRef.current !== frame) return;
+      if (frameReadyRef.current) return;
+      runnerReadyTimerRef.current = window.setTimeout(failRunnerStart, 5_000);
+    };
+    frame.onerror = failRunnerStart;
+    runFrameRef.current = frame;
+    document.body.appendChild(frame);
+    return frame;
+  }
+  ensureRunnerFrameRef.current = ensureRunnerFrame;
+
+  function discardRunnerFrame() {
+    if (runnerReadyTimerRef.current !== null) window.clearTimeout(runnerReadyTimerRef.current);
+    runnerReadyTimerRef.current = null;
     runFrameRef.current?.remove();
     runFrameRef.current = null;
+    frameReadyRef.current = false;
+    pythonLoadRequestedRef.current = false;
+  }
+
+  function failRunnerStart() {
+    const pythonLoading = pythonLoadRequestedRef.current;
+    if (runnerReadyTimerRef.current !== null) window.clearTimeout(runnerReadyTimerRef.current);
+    runnerReadyTimerRef.current = null;
+    if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
+    runTimerRef.current = null;
+    if (pythonLoadTimerRef.current !== null) window.clearTimeout(pythonLoadTimerRef.current);
+    pythonLoadTimerRef.current = null;
+    runIdRef.current = null;
+    pendingRunRef.current = null;
+    discardRunnerFrame();
+    setIsRunning(false);
+    setOutput(['Runner failed to start']);
+    if (pythonLoading) setPythonStatus('error', 'Runner failed to start');
+  }
+  failRunnerStartRef.current = failRunnerStart;
+
+  const requestPythonLoad = useCallback(() => {
+    if (pythonLoadStatusRef.current === 'ready' || pythonLoadStatusRef.current === 'loading') return;
+    setPythonStatus('loading');
+    setIsRunning(Boolean(pendingRunRef.current));
+    pythonLoadRequestedRef.current = true;
+    const frame = ensureRunnerFrameRef.current();
+    if (frameReadyRef.current) frame.contentWindow?.postMessage({ type: 'LOAD_PYTHON', debug: process.env.NODE_ENV !== 'production' }, '*');
+    if (pythonLoadTimerRef.current !== null) window.clearTimeout(pythonLoadTimerRef.current);
+    pythonLoadTimerRef.current = window.setTimeout(() => {
+      discardRunnerFrame();
+      pythonLoadTimerRef.current = null;
+      setPythonStatus('error', 'Pyodide runtime loading timed out after 90 seconds. Check the network or browser security policy, then retry.');
+      setIsRunning(false);
+    }, 90_000);
+  }, []);
+
+  useEffect(() => {
+    if (ENABLE_PYTHON_SQL && workspaceLoaded && (language === 'Python' || getLanguageForFile(activeFileName) === 'Python')) requestPythonLoad();
+  }, [activeFileName, language, requestPythonLoad, workspaceLoaded]);
+
+  function stopCode(message = 'Stopped: took longer than 10 seconds') {
+    const run = pendingRunRef.current;
+    const executionStarted = runTimerRef.current !== null;
+    if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
+    runTimerRef.current = null;
     runIdRef.current = null;
     setIsRunning(false);
-    if (message) void saveLastRun(activeFileName, language, [message]);
+    if (!executionStarted) {
+      pendingRunRef.current = null;
+      return;
+    }
+    pendingRunRef.current = null;
+    discardRunnerFrame();
+    if (run?.language === 'Python') setPythonStatus('idle');
+    if (run) void saveLastRun(run.fileName, run.language, [message], run.source);
   }
 
   useEffect(() => {
     const receive = (event: MessageEvent) => {
-      const msg = event.data as { roomRunId?: string; lines?: string[]; done?: boolean };
-      if (!runIdRef.current || msg?.roomRunId !== runIdRef.current || !Array.isArray(msg.lines)) return;
+      const frame = runFrameRef.current;
+      if (!frame || event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
+      const msg = event.data as { type?: string; roomRunId?: string; lines?: string[]; done?: boolean; reason?: string };
+      if (msg.type === 'READY') {
+        if (runnerReadyTimerRef.current !== null) window.clearTimeout(runnerReadyTimerRef.current);
+        runnerReadyTimerRef.current = null;
+        frameReadyRef.current = true;
+        if (pythonLoadRequestedRef.current) {
+          frame.contentWindow?.postMessage({ type: 'LOAD_PYTHON', debug: process.env.NODE_ENV !== 'production' }, '*');
+        } else {
+          startPendingRunRef.current();
+        }
+        return;
+      }
+      if (msg.type === 'BOOT_ERROR') {
+        failRunnerStartRef.current();
+        return;
+      }
+      if (msg.type === 'PYTHON_READY') {
+        if (pythonLoadTimerRef.current !== null) window.clearTimeout(pythonLoadTimerRef.current);
+        pythonLoadTimerRef.current = null;
+        pythonLoadRequestedRef.current = false;
+        setPythonStatus('ready');
+        startPendingRunRef.current();
+        return;
+      }
+      if (msg.type === 'PYTHON_ERROR') {
+        if (pythonLoadTimerRef.current !== null) window.clearTimeout(pythonLoadTimerRef.current);
+        pythonLoadTimerRef.current = null;
+        const reason = msg.reason || 'Pyodide could not load. Check the network or browser security policy, then retry.';
+        discardRunnerFrame();
+        setPythonStatus('error', reason);
+        setIsRunning(false);
+        return;
+      }
+      if (msg.type !== 'RUN_RESULT' || !runIdRef.current || msg.roomRunId !== runIdRef.current || !Array.isArray(msg.lines)) return;
+      setOutput(msg.lines);
       if (msg.done) {
         if (runTimerRef.current !== null) window.clearTimeout(runTimerRef.current);
         runTimerRef.current = null;
-        runFrameRef.current?.remove();
-        runFrameRef.current = null;
         runIdRef.current = null;
         setIsRunning(false);
-        const active = files.find((f) => f.name === activeFileName) ?? files[0];
-        if (active) void saveLastRun(active.name, language, msg.lines);
+        const run = pendingRunRef.current;
+        pendingRunRef.current = null;
+        if (run) void saveLastRun(run.fileName, run.language, msg.lines, run.source);
       }
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [files, activeFileName, language]);
+  }, [saveLastRun]);
 
   async function runCode() {
     const active = files.find((f) => f.name === activeFileName) ?? files[0];
@@ -431,41 +583,23 @@ export function RoomShell({
       setOutput(['There is no active file to run.']);
       return;
     }
-
-    setIsRunning(true);
-    const runId = crypto.randomUUID();
-    runIdRef.current = runId;
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.title = 'Isolated code runner';
-    frame.style.display = 'none';
-    const payload = JSON.stringify({ runId, language, code: active.content });
-    frame.srcdoc = `<script>const p=${payload};let lines=[],size=0;function add(x){let s=String(x);if(size>=102400)return;if(size+s.length>102400){s=s.slice(0,102400-size);lines.push(s);lines.push('(output truncated)');size=102400;return}size+=s.length;lines.push(s)};function finish(){parent.postMessage({roomRunId:p.runId,lines:lines.length?lines:['Executed with no output.'],done:true},'*')}window.addEventListener('error',e=>{add('Error: '+(e.message||'Uncaught error'));finish()});if(p.language==='Python'){add('Loading Python...');parent.postMessage({roomRunId:p.runId,lines,done:false},'*');(async()=>{try{importScripts('https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js');const py=await loadPyodide();let out='';py.setStdout({batched:s=>out+=s+'\\n'});py.setStderr({batched:s=>add('Error: '+s)});await py.runPythonAsync(p.code);if(out)add(out.trimEnd());finish()}catch(e){add('Error: '+e);finish()}})()}else if(p.language==='SQL'){(async()=>{try{importScripts('/sql-wasm.js');const SQL=await initSqlJs({locateFile:f=>'/'+f});const db=new SQL.Database();const results=db.exec(p.code);for(const r of results){add(r.columns.join(' | '));for(const row of r.values)add(row.join(' | '))}finish()}catch(e){add('Error: '+e);finish()}})()}else{const log=(label)=>(...a)=>add((label?label+': ':'')+a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '));console.log=log('');console.warn=log('Warning');console.error=log('Error');try{let code=p.code;if(p.language==='TypeScript'){const ts=await import('/_next/static/chunks/typescript.js').catch(()=>null);if(!ts)throw Error('TypeScript transpiler unavailable');code=ts.transpileModule(code,{reportDiagnostics:true}).outputText}new Function(code)();finish()}catch(e){add('Error: '+(e&&e.stack||e));finish()}}</script>`;
-    runFrameRef.current = frame;
-    document.body.appendChild(frame);
-    runTimerRef.current = window.setTimeout(() => stopCode(), 10_000);
-  }
-
-  async function saveLastRun(fileName: string, runLanguage: string, lines: string[]) {
-    const capped = lines.join('\n').slice(0, 102400).split('\n');
-    if (lines.join('\n').length > 102400) capped.push('(output truncated)');
-    const lastRun: LastRun = { runId: crypto.randomUUID(), fileName, language: runLanguage as RoomLanguage, lines: capped, ranBy: currentUserName };
-    setOutput(lines);
-    setOutputContext({ fileName, language: runLanguage });
-    lastRunSnapshotRef.current = lastRun.runId;
-    try {
-      const response = await fetch(`/api/room/${sessionId}/workspace`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ lastRun }),
-      });
-      const result = await response.json() as { error?: string; code?: string };
-      if (!response.ok) throw new Error(`${result.error || 'Could not share the last run.'}${result.code ? ` [${result.code}]` : ''}`);
-    } catch (error) {
-      setSyncState('error');
-      setSyncError(error instanceof Error ? error.message : 'Could not share the last run.');
+    const run = { fileName: active.name, language, source: active.content };
+    if ((language === 'Python' || language === 'SQL') && !ENABLE_PYTHON_SQL) {
+      setOutput(['Not available yet']);
+      return;
     }
+    pendingRunRef.current = run;
+    setIsRunning(true);
+    if (language === 'Python') {
+      if (pythonLoadStatusRef.current === 'ready') startPendingRunRef.current();
+      else {
+        setOutput(['Loading Python... (first time only, about 10 MB)']);
+        requestPythonLoad();
+      }
+      return;
+    }
+    ensureRunnerFrameRef.current();
+    if (frameReadyRef.current) startPendingRunRef.current();
   }
 
   async function resetOutput() {
@@ -473,17 +607,17 @@ export function RoomShell({
     setOutputContext(null);
     lastRunSnapshotRef.current = 'null';
     try {
-      const response = await fetch(`/api/room/${sessionId}/workspace`, {
-        method: 'PUT',
+      const response = await fetch('/api/code/execute', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ lastRun: null }),
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ sessionId, lastRun: null }),
       });
       const result = await response.json() as { error?: string; code?: string };
       if (!response.ok) throw new Error(`${result.error || 'Could not clear shared output.'}${result.code ? ` [${result.code}]` : ''}`);
     } catch (error) {
-      setSyncState('error');
-      setSyncError(error instanceof Error ? error.message : 'Could not clear shared output.');
+      setShareError(true);
     }
   }
 
@@ -532,10 +666,13 @@ export function RoomShell({
           isRunning={isRunning}
           onRun={runCode}
           onStop={() => stopCode('Stopped by user')}
+          shareError={shareError}
+          pythonLoadStatus={pythonLoadStatus}
+          pythonLoadError={pythonLoadError}
+          onRetryPythonLoad={requestPythonLoad}
           syncState={syncState}
           syncError={syncError}
           onRetrySync={retryWorkspaceSync}
-          executionProvider={executionProvider}
         />
       </TabsContent>
       <TabsContent value="notes" className="mt-0 min-h-0 flex-1 overflow-auto bg-white p-6">

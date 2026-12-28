@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import type { CodeFile } from '@/lib/types';
 
 const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'C++', 'Java', 'Go', 'SQL'] as const;
-const ENABLED_LANGUAGES = new Set(['TypeScript', 'JavaScript', 'Python', 'SQL']);
+const ENABLE_PYTHON_SQL = false;
+const ENABLED_LANGUAGES = new Set(['TypeScript', 'JavaScript', ...(ENABLE_PYTHON_SQL ? ['Python', 'SQL'] : [])]);
 const DEFAULT_EDITOR_PERCENT = 65;
 const MIN_PANEL_HEIGHT = 120;
 
@@ -20,15 +21,18 @@ interface CodeEditorProps {
   language: string;
   onLanguageChange: (lang: string) => void;
   output: string[];
-  outputContext: { fileName: string; language: string } | null;
+  outputContext: { fileName: string; language: string; ranBy?: string } | null;
   onResetOutput: () => void;
   isRunning: boolean;
   onRun: () => void | Promise<void>;
   onStop: () => void;
+  shareError: boolean;
+  pythonLoadStatus: 'idle' | 'loading' | 'ready' | 'error';
+  pythonLoadError: string | null;
+  onRetryPythonLoad: () => void;
   syncState: 'connecting' | 'synced' | 'saving' | 'error';
   syncError: string | null;
   onRetrySync: () => void;
-  executionProvider: string;
 }
 
 export function CodeEditor({
@@ -45,10 +49,13 @@ export function CodeEditor({
   isRunning,
   onRun,
   onStop,
+  shareError,
+  pythonLoadStatus,
+  pythonLoadError,
+  onRetryPythonLoad,
   syncState,
   syncError,
   onRetrySync,
-  executionProvider,
 }: CodeEditorProps) {
   const activeFile = files.find((f) => f.name === activeFileName) ?? files[0];
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -156,6 +163,7 @@ export function CodeEditor({
             <Play className="mr-1.5 h-3.5 w-3.5" />
             Run
           </Button>}
+          {!ENABLED_LANGUAGES.has(language) && <span className="text-[11px] text-slate-500">Not available yet</span>}
           <div className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] font-medium ${syncState === 'error' ? 'border-red-700/50 bg-red-950 text-red-300' : 'border-emerald-700/50 bg-emerald-950 text-emerald-300'}`} role="status">
             <Users className="h-3 w-3" /> {syncState === 'connecting' ? 'Connecting…' : syncState === 'saving' ? 'Syncing…' : syncState === 'error' ? 'Sync error' : 'Synced'}
           </div>
@@ -199,7 +207,10 @@ export function CodeEditor({
             <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-slate-300 hover:text-white" aria-expanded={outputExpanded} onClick={toggleOutputExpanded}>{outputExpanded ? 'Restore' : 'Expand'}</Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
-            {outputContext && <p className="mb-2 font-sans text-[11px] text-slate-500">Last run: {outputContext.fileName} · {outputContext.language}</p>}
+            {pythonLoadStatus === 'loading' && <p className="mb-2 text-sky-300" role="status">Loading Python... (first time only, about 10 MB)</p>}
+            {pythonLoadError && <div className="mb-2 flex flex-wrap items-center gap-2 font-sans text-[11px] text-amber-300" role="alert"><span>{pythonLoadError}</span><Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onRetryPythonLoad}>Retry</Button></div>}
+            {outputContext && <p className="mb-2 font-sans text-[11px] text-slate-500">Last run: {outputContext.fileName} · {outputContext.language}{outputContext.ranBy ? ` · ${outputContext.ranBy}` : ''}</p>}
+            {shareError && <p className="mb-2 font-sans text-[11px] text-amber-400" role="status">Could not share output</p>}
             {output.length === 0 ? (
               <p className="text-slate-500">Run the file to see its output here.</p>
             ) : (

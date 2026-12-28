@@ -98,6 +98,7 @@ export function ChatPanel({
     let subscriptionStarted = false;
     let pollTimer: number | null = null;
     let tokenRefreshTimer: number | null = null;
+    let loadController: AbortController | null = null;
     setRealtimeStatus('connecting');
     setRealtimeError(null);
 
@@ -118,10 +119,13 @@ export function ChatPanel({
     const loadMessages = async () => {
       if (loadInFlight) return;
       loadInFlight = true;
+      const controller = new AbortController();
+      loadController = controller;
       try {
         const res = await fetch(`/api/room/${sessionId}/messages`, {
           cache: 'no-store',
           credentials: 'same-origin',
+          signal: controller.signal,
         });
         const data: {
           messages?: unknown;
@@ -147,11 +151,13 @@ export function ChatPanel({
         }
         setMessages((current) => mergeRoomMessage(current, fetchedMessages));
       } catch (error) {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           setLoadError(error instanceof Error ? error.message : 'Could not load room messages.');
+          startPolling();
         }
       } finally {
         loadInFlight = false;
+        if (loadController === controller) loadController = null;
       }
     };
 
@@ -209,6 +215,7 @@ export function ChatPanel({
             if (status === 'SUBSCRIBED') {
               setRealtimeStatus('live');
               setRealtimeError(null);
+              stopPolling();
               return;
             }
             startPolling();
@@ -234,7 +241,6 @@ export function ChatPanel({
     };
 
     void loadMessages();
-    startPolling();
     void subscribeToMessages();
     if (isLoaded && isSignedIn) {
       tokenRefreshTimer = window.setInterval(() => {
@@ -244,6 +250,7 @@ export function ChatPanel({
     return () => {
       active = false;
       stopPolling();
+      loadController?.abort();
       if (tokenRefreshTimer !== null) window.clearInterval(tokenRefreshTimer);
       void supabase.removeChannel(channel);
     };

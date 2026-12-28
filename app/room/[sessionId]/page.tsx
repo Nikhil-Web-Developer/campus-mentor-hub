@@ -161,7 +161,6 @@ export default async function RoomPage({ params }: RoomPageProps) {
       startTime={startTime}
       leaveHref={leaveHref}
       initialMessages={initialMessages}
-      executionProvider={(process.env.CODE_RUNNER_PROVIDER ?? 'piston').toLowerCase()}
     />
   );
 }
